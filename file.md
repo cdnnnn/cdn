@@ -1,4 +1,3 @@
-//NewEvaluation.tsx
 import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -56,7 +55,7 @@ import {
 // Document-agent harness (Workstream 2) — agent catalog + use-case list.
 // The suites/metrics/launch calls themselves go through evaluationsApi
 // (mocked behind USE_HARNESS_MOCK, see api/mock/harnessMock.ts).
-import { HARNESS_AGENTS, HARNESS_USE_CASES } from '../../api/mock/harnessMock';
+import { HARNESS_AGENTS, HARNESS_USE_CASES, STATIC_HARNESS_SUITES } from '../../api/mock/harnessMock';
 import type {
   CreateEvaluationRequest,
   EvaluationDraft,
@@ -399,6 +398,14 @@ const PREVIEW_PAGE_SIZE = 20;
 
 type DatasetTypeFilter = 'all' | 'custom' | 'deepeval';
 
+// Load state of a harness suite's task categories
+// (GET /harbour/datasets/{name}/categories), keyed by suite id.
+type HarnessCategoryLoad = {
+  status: 'loading' | 'loaded' | 'error';
+  error?: string;
+  taskCounts: Record<string, number>; // category name -> n_tasks
+};
+
 // Skeleton placeholder counts — just enough to plausibly fill the grid
 // while a refresh is in flight, not meant to match the real result count.
 const SKELETON_CARD_COUNT = 6;
@@ -524,12 +531,15 @@ export default function NewEvaluation() {
   const [datasetTypeFilter, setDatasetTypeFilter] = useState<DatasetTypeFilter>('all');
 
   // ---- Test Suite (Document-agent harness mode) --------------------------
-  // The harness suite pool is fetched straight from evaluationsApi
-  // .getHarnessSuites() (mocked for now) into local state, rather than
-  // through the datasets slice — keeps the existing dataset thunks/reducers
-  // completely untouched. `useCaseFilter` replaces the All/Custom/Deepeval
-  // chips in that mode.
-  const [harnessSuites, setHarnessSuites] = useState<Dataset[]>([]);
+  // The harness suite pool is STATIC: a single dataset, "BFCL v4"
+  // (STATIC_HARNESS_SUITES in api/mock/harnessMock.ts). No API call is made
+  // for the list — not through the datasets slice and not through
+  // evaluationsApi.getHarnessSuites(). Selecting the suite loads its task
+  // categories from GET /harbour/datasets/{name}/categories (see
+  // loadHarnessCategories below). `useCaseFilter` replaces the
+  // All/Custom/Deepeval chips in that mode.
+  const [harnessSuites, setHarnessSuites] = useState<Dataset[]>(STATIC_HARNESS_SUITES);
+  const [harnessCatLoad, setHarnessCatLoad] = useState<Record<string, HarnessCategoryLoad>>({});
   const [useCaseFilter, setUseCaseFilter] = useState<string>('all');
 
   // ---- Test Suite: preview slider (Change-2, now paginated) --------------
@@ -673,24 +683,19 @@ export default function NewEvaluation() {
     if (step !== 4 || !datasetType) return;
     if (datasetsFetchedForTypeRef.current === datasetType) return;
     datasetsFetchedForTypeRef.current = datasetType;
+
+    // Document-agent harness: the Test Suite is static (BFCL v4 only) —
+    // no API call, no loading skeleton.
+    if (datasetType === 'agent_harness') {
+      setHarnessSuites(STATIC_HARNESS_SUITES);
+      setHarnessCatLoad({});
+      setDatasetsErrorLocal(null);
+      setDatasetsRefreshing(false);
+      return;
+    }
+
     (async () => {
       setDatasetsRefreshing(true);
-
-      // Document-agent harness: suites come from evaluationsApi
-      // .getHarnessSuites() (mocked), not from the datasets slice.
-      if (datasetType === 'agent_harness') {
-        try {
-          const items = await evaluationsApi.getHarnessSuites();
-          setHarnessSuites(items);
-          setDatasetsErrorLocal(null);
-        } catch (err) {
-          datasetsFetchedForTypeRef.current = null;
-          setDatasetsErrorLocal((err as Error)?.message || 'Failed to load test suites');
-        } finally {
-          setDatasetsRefreshing(false);
-        }
-        return;
-      }
 
       const result = await dispatch(fetchDatasets(datasetType));
       setDatasetsRefreshing(false);
@@ -784,15 +789,88 @@ export default function NewEvaluation() {
   const defaultRunSamples = selectedDatasetQuestionCount > 10 ? 10 : maxRunSamples;
   const harnessSuiteKey = draft.harnessSuiteIds.join(',');
 
+  // Harness: task categories for a selected suite come from
+  // GET /harbour/datasets/{harbour_dataset_name}/categories (BFCL v4 ->
+  // 'bfcl'). The response's category names fill the suite's
+  // dataset_categories and its n_tasks fills question_count, so Run
+  // Samples, the stats header and validation all use the real numbers.
+  const loadHarnessCategories = async (s: Dataset) => {
+    const name = s.harbour_dataset_name;
+    if (!name) return;
+    setHarnessCatLoad((prev) => ({ ...prev, [s.id]: { status: 'loading', taskCounts: {} } }));
+    try {
+      const res = await evaluationsApi.getHarbourDatasetCategories(name);
+      const cats = (res?.categories ?? []).filter((c) => Boolean(c?.name));
+      const totalTasks = res?.n_tasks ?? cats.reduce((n, c) => n + (c.n_tasks ?? 0), 0);
+      setHarnessSuites((prev) =>
+        prev.map((x) =>
+          x.id === s.id ? { ...x, dataset_categories: cats.map((c) => c.name), question_count: totalTasks } : x
+        )
+      );
+      setHarnessCatLoad((prev) => ({
+        ...prev,
+        [s.id]: { status: 'loaded', taskCounts: Object.fromEntries(cats.map((c) => [c.name, c.n_tasks ?? 0])) },
+      }));
+    } catch (err) {
+      const detail = (err as any)?.response?.data?.detail;
+      setHarnessCatLoad((prev) => ({
+        ...prev,
+        [s.id]: {
+          status: 'error',
+          error: (typeof detail === 'string' && detail) || (err as Error)?.message || 'Failed to load task categories',
+          taskCounts: {},
+        },
+      }));
+    }
+  };
+
+  // Fetch categories for every selected suite that hasn't been loaded yet
+  // (one call per suite per visit; Retry in the rail after an error).
+  useEffect(() => {
+    if (!isHarness) return;
+    selectedHarnessSuites.forEach((s) => {
+      if (s.harbour_dataset_name && !harnessCatLoad[s.id]) loadHarnessCategories(s);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHarness, harnessSuiteKey, harnessCatLoad]);
+
+  // A harness suite whose categories are still loading (or failed) isn't
+  // "empty" yet — its question_count is only known once the call returns.
+  const harnessCatsPending = (s: Dataset) =>
+    Boolean(s.harbour_dataset_name) && harnessCatLoad[s.id]?.status !== 'loaded';
+  const isHarnessSuiteEmpty = (s: Dataset) => !harnessCatsPending(s) && (s.question_count ?? 0) <= 0;
+  const harnessCatsLoading = selectedHarnessSuites.some((s) => harnessCatLoad[s.id]?.status === 'loading');
+  const harnessCatErrors = selectedHarnessSuites.filter((s) => harnessCatLoad[s.id]?.status === 'error');
+  const harnessTaskCounts = useMemo(
+    () => Object.assign({}, ...selectedHarnessSuites.map((s) => harnessCatLoad[s.id]?.taskCounts ?? {})) as Record<string, number>,
+    [selectedHarnessSuites, harnessCatLoad]
+  );
+
+  // Task categories of the selected suite(s), stored in draft.subgroup like
+  // the single-dataset subgroup rail. Every category is ticked whenever the
+  // suite selection changes or the categories finish loading.
+  const harnessCategories = useMemo(
+    () => Array.from(new Set(selectedHarnessSuites.flatMap((s) => s.dataset_categories ?? []))),
+    [selectedHarnessSuites]
+  );
+  const harnessCategoriesKey = harnessCategories.join('|');
+  useEffect(() => {
+    if (!isHarness) return;
+    dispatch(setDraft({ subgroup: harnessCategories }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [harnessSuiteKey, harnessCategoriesKey, isHarness]);
+
   // Re-derive the default whenever the selected dataset itself changes
   // (not on every render) — matches the same trigger as the subgroup
   // auto-select effect above, and won't stomp on a value the user typed
   // in manually unless they've actually picked a different dataset since.
+  // Harness: also re-derive once a suite's question_count arrives from the
+  // categories call (it is 0 until then).
   useEffect(() => {
     if (isHarness ? draft.harnessSuiteIds.length === 0 : !draft.dataset) return;
     dispatch(setDraft({ runSamples: defaultRunSamples }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.dataset, harnessSuiteKey]);
+  }, [draft.dataset, harnessSuiteKey, isHarness ? selectedDatasetQuestionCount : 0]);
 
   const connectedProviders = providers.filter((p) => p?.status === 'connected');
   const filteredProviders = useMemo(
@@ -910,21 +988,19 @@ export default function NewEvaluation() {
 
   const refreshDatasets = async () => {
     if (!datasetType) return;
-    setDatasetsRefreshing(true);
 
+    // Static harness suite (BFCL v4): "refresh" resets it (no list API
+    // call) and clears the loaded categories, so a still-selected suite
+    // re-fetches GET /harbour/datasets/{name}/categories.
     if (datasetType === 'agent_harness') {
-      try {
-        setHarnessSuites(await evaluationsApi.getHarnessSuites());
-        datasetsFetchedForTypeRef.current = datasetType;
-        setDatasetsErrorLocal(null);
-      } catch (err) {
-        datasetsFetchedForTypeRef.current = null;
-        setDatasetsErrorLocal((err as Error)?.message || 'Failed to load test suites');
-      } finally {
-        setDatasetsRefreshing(false);
-      }
+      setHarnessSuites(STATIC_HARNESS_SUITES);
+      setHarnessCatLoad({});
+      datasetsFetchedForTypeRef.current = datasetType;
+      setDatasetsErrorLocal(null);
       return;
     }
+
+    setDatasetsRefreshing(true);
 
     const result = await dispatch(fetchDatasets(datasetType));
     setDatasetsRefreshing(false);
@@ -1854,9 +1930,12 @@ export default function NewEvaluation() {
     if (step === 4) {
       if (isHarness) {
         if (selectedHarnessSuites.length === 0) return 'Select at least one suite.';
-        if (!selectedHarnessSuites.every((d) => (d.question_count ?? 0) > 0)) {
+        if (harnessCatErrors.length > 0) return "Couldn't load task categories. Retry from the Task categories panel.";
+        if (selectedHarnessSuites.some(harnessCatsPending)) return 'Loading task categories…';
+        if (selectedHarnessSuites.some(isHarnessSuiteEmpty)) {
           return 'Untick the suites that have no questions.';
         }
+        if (harnessCategories.length > 0 && draft.subgroup.length === 0) return 'Select at least one task category.';
         return null;
       }
       if (!draft.dataset) return 'Select a test suite.';
@@ -2018,7 +2097,15 @@ export default function NewEvaluation() {
           evaluation_name: draft.name,
           agents: draft.harnessAgents,
           model_ids: draft.models,
-          suites: draft.harnessSuiteIds.map((id) => ({ dataset_id: id, run_samples: effectiveRunSamples })),
+          suites: draft.harnessSuiteIds.map((id) => {
+            const cats = harnessSuites.find((s) => s.id === id)?.dataset_categories ?? [];
+            const picked = draft.subgroup.filter((c) => cats.includes(c));
+            return {
+              dataset_id: id,
+              run_samples: effectiveRunSamples,
+              ...(cats.length > 0 ? { selected_categories: picked } : {}),
+            };
+          }),
           selected_metrics: draft.metrics,
           ...selectedMetricIdsFor(draft.metrics),
           judge_config: {
@@ -2201,7 +2288,7 @@ export default function NewEvaluation() {
   const stageTitle = step === 4 && isHarness ? 'Pick test suites' : STAGE[step].title;
   const stageSub =
     step === 4 && isHarness
-      ? 'Each suite covers one kind of work. Pick one per use case for a full scorecard.'
+      ? 'Select BFCL v4, then narrow the task categories to run if needed.'
       : STAGE[step].sub;
   const scorerWord = isHarness ? 'scorers' : 'metrics';
 
@@ -2724,67 +2811,6 @@ export default function NewEvaluation() {
     </div>
   );
 
-  // ---- Test Suite step (harness): scorecard coverage panel ----------------
-  const coveragePanel = (
-    <aside className={styles.ev__panel}>
-      {panelHead({
-        icon: <Layers size={15} />,
-        eyebrow: 'Scorecard',
-        title: 'Coverage',
-        action: (
-          <span
-            className={`${styles['ev__panel-chip']} ${
-              coveredUseCases.length === harnessUseCases.length && harnessUseCases.length > 0
-                ? styles['ev__panel-chip--ok']
-                : ''
-            }`}
-          >
-            {coveredUseCases.length} of {harnessUseCases.length} covered
-          </span>
-        ),
-      })}
-      <section className={styles.ev__psec}>
-      <div className={styles['ev__psec-hdr']}>
-        <h3>
-          Use cases <em>{harnessUseCases.length}</em>
-        </h3>
-      </div>
-      <div className={styles['ev__panel-list']}>
-        {harnessUseCases.map((u) => {
-          const on = coveredUseCases.includes(u);
-          return (
-            <div key={u} className={`${styles['ev__panel-item']} ${on ? '' : styles['ev__panel-item--off']}`}>
-              <div className={styles['ev__panel-cov']}>
-                <span className={`${styles.ev__dot} ${on ? styles['ev__dot--on'] : ''}`}>
-                  {on && <Check size={10} strokeWidth={3.5} />}
-                </span>
-                {u}
-              </div>
-              <span className={styles['ev__panel-state']}>{on ? 'Covered' : 'Not covered'}</span>
-            </div>
-          );
-        })}
-      </div>
-      </section>
-      <section className={styles.ev__psec}>
-      <div className={styles['ev__psec-hdr']}>
-        <h3>Your selection</h3>
-      </div>
-      <div className={styles['ev__panel-stats']}>
-        <div>
-          <span>Suites selected</span>
-          <b>{selectedHarnessSuites.length}</b>
-        </div>
-        <div>
-          <span>Questions available</span>
-          <b>{selectedHarnessSuites.reduce((n, d) => n + (d.question_count ?? 0), 0).toLocaleString()}</b>
-        </div>
-      </div>
-      <p className={styles['ev__panel-note']}>You choose how many questions to run in the next step.</p>
-      </section>
-    </aside>
-  );
-
   // ---- Review step: banner + settings rows --------------------------------
   const metricDisplayNames = draft.metrics.map((m) => customMetricsCatalog.find((c) => c.id === m)?.name ?? m);
   const reviewStats = isHarness
@@ -2820,7 +2846,14 @@ export default function NewEvaluation() {
     {
       k: isHarness ? 'Test suites' : 'Test suite',
       v: isHarness
-        ? selectedHarnessSuites.map((d) => d.name).join(', ') || '—'
+        ? [
+            selectedHarnessSuites.map((d) => d.name).join(', ') || '—',
+            harnessCategories.length > 0
+              ? `${draft.subgroup.length} of ${harnessCategories.length} task categor${harnessCategories.length === 1 ? 'y' : 'ies'}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(', ')
         : [
             suite?.name ?? '—',
             draft.subgroup.length > 0 ? `${draft.subgroup.length} subgroup${draft.subgroup.length === 1 ? '' : 's'}` : null,
@@ -3795,7 +3828,9 @@ export default function NewEvaluation() {
                                     const on = isSuiteOn(d.id);
                                     const isCustom = d?.dataset_type === 'custom';
                                     const isDeepeval = d?.dataset_type === 'deepeval';
-                                    const hasNoQuestions = (d.question_count ?? 0) <= 0;
+                                    // Harness suite with categories not loaded yet: count unknown, not empty.
+                                    const countPending = isHarness && harnessCatsPending(d);
+                                    const hasNoQuestions = isHarness ? isHarnessSuiteEmpty(d) : (d.question_count ?? 0) <= 0;
                                     const subgroups = d.dataset_categories || [];
                                     // Preview: hidden for harness suites while the catalog is
                                     // mocked, and for agent_benchmark except the three
@@ -3881,7 +3916,7 @@ export default function NewEvaluation() {
                                         {/* Subgroups this suite is split into (first few) */}
                                         {subgroups.length > 0 && (
                                           <div className={styles['ev__srow-subs']}>
-                                            <span className={styles['ev__srow-k']}>Subgroups</span>
+                                            <span className={styles['ev__srow-k']}>{isHarness ? 'Task categories' : 'Subgroups'}</span>
                                             <div className={styles['ev__srow-chips']}>
                                               {subgroups.slice(0, 3).map((g) => (
                                                 <span key={g} className={styles.ev__cap}>
@@ -3911,11 +3946,11 @@ export default function NewEvaluation() {
                                                   : undefined
                                               }
                                             >
-                                              {(d.question_count ?? 0).toLocaleString()}
+                                              {countPending ? '—' : (d.question_count ?? 0).toLocaleString()}
                                             </span>
                                           </div>
                                           <div className={styles.ev__stat}>
-                                            <span className={styles['ev__stat-k']}>Subgroups</span>
+                                            <span className={styles['ev__stat-k']}>{isHarness ? 'Categories' : 'Subgroups'}</span>
                                             <span className={styles['ev__stat-v']}>{subgroups.length || '—'}</span>
                                           </div>
                                           {canPreview && (
@@ -3947,9 +3982,85 @@ export default function NewEvaluation() {
                             })()}
                           </div>
 
-                          {/* Subgroups apply to a single dataset — not shown for the
-                              multi-suite harness. */}
-                          {isHarness && coveragePanel}
+                          {/* Harness: "Task categories" rail for the selected suite
+                              (BFCL v4's bfcl-*-* categories), all ticked by default. */}
+                          {isHarness && (
+                          <aside className={styles.ev__rail}>
+                            <div className={styles['ev__rail-head']}>
+                              <div className={styles['ev__rail-head-row']}>
+                                <p className={styles['ev__rail-title']}>
+                                  <Layers size={13} /> Task categories
+                                </p>
+                                {harnessCategories.length > 0 && (
+                                  <div className={styles['ev__rail-actions']}>
+                                    <button
+                                      type="button"
+                                      className={styles.ev__link}
+                                      onClick={() => dispatch(setDraft({ subgroup: harnessCategories }))}
+                                    >
+                                      Select all
+                                    </button>
+                                    <button type="button" className={styles.ev__link} onClick={clearAllSubgroups}>
+                                      Unselect all
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                              <p className={styles['ev__rail-sub']}>
+                                {selectedHarnessSuites.length === 0
+                                  ? 'Select BFCL v4 to see its task categories.'
+                                  : harnessCategories.length > 0
+                                    ? `${harnessCategories.length} categories, ${selectedHarnessSuites
+                                        .reduce((n, s) => n + (s.question_count ?? 0), 0)
+                                        .toLocaleString()} tasks. All are selected by default — narrow as needed.`
+                                    : `Task categories of "${selectedHarnessSuites.map((s) => s.name).join(', ')}".`}
+                              </p>
+                            </div>
+                            <div className={styles['ev__rail-scroll']}>
+                              {selectedHarnessSuites.length === 0 && (
+                                <p className={styles['ev__rail-empty']}>No suite selected yet.</p>
+                              )}
+                              {harnessCatsLoading && <p className={styles['ev__rail-empty']}>Loading task categories…</p>}
+                              {harnessCatErrors.map((s) => (
+                                <div key={s.id}>
+                                  <p className={styles.ev__error}>
+                                    {s.name}: {harnessCatLoad[s.id]?.error}
+                                  </p>
+                                  <button type="button" className={styles.ev__link} onClick={() => loadHarnessCategories(s)}>
+                                    Retry
+                                  </button>
+                                </div>
+                              ))}
+                              {selectedHarnessSuites.length > 0 &&
+                                !harnessCatsLoading &&
+                                harnessCatErrors.length === 0 &&
+                                harnessCategories.length === 0 && (
+                                  <p className={styles['ev__rail-empty']}>This suite has no task categories.</p>
+                                )}
+                              {harnessCategories.map((cat) => {
+                                const on = draft.subgroup.includes(cat);
+                                return (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    className={`${styles['ev__check-row']} ${on ? styles['ev__check-row--on'] : ''}`}
+                                    onClick={() => dispatch(setDraft({ subgroup: toggle(draft.subgroup, cat) }))}
+                                  >
+                                    <span className={`${styles.ev__check} ${on ? styles['ev__check--on'] : ''}`}>
+                                      {on && <Check size={11} strokeWidth={3} />}
+                                    </span>
+                                    <span className={styles['ev__check-label']}>{cat}</span>
+                                    {harnessTaskCounts[cat] !== undefined && (
+                                      <span style={{ marginLeft: 'auto', opacity: 0.7, fontVariantNumeric: 'tabular-nums' }}>
+                                        {harnessTaskCounts[cat].toLocaleString()}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </aside>
+                          )}
                           {!isHarness && (
                           <aside className={styles.ev__rail}>
                             <div className={styles['ev__rail-head']}>
@@ -4002,7 +4113,7 @@ export default function NewEvaluation() {
                         </div>
                       )}
 
-                      {isHarness && selectedHarnessSuites.some((s) => (s.question_count ?? 0) <= 0) && (
+                      {isHarness && selectedHarnessSuites.some(isHarnessSuiteEmpty) && (
                         <div className={styles['ev__dataset-empty-warning']}>
                           <Info size={14} />
                           <span>
@@ -5127,137 +5238,6 @@ export default function NewEvaluation() {
 
 
 
-//harnessMock.ts
-// api/mock/harnessMock.ts
-//
-// MOCK DATA for the Document-agent harness flow (Workstream 2).
-// Everything the wizard needs from the backend for harness mode lives here,
-// behind one switch, so swapping to real endpoints later is a one-line change:
-//
-//   export const USE_HARNESS_MOCK = false;
-//
-// With the flag off, evaluationsApi (api/endpoints/evaluations.ts) calls:
-//   GET  /datasets?eval_type=agent_harness   -> Dataset[] (with use_case)
-//   GET  /metrics?eval_type=agent_harness    -> MetricsResponse
-//   POST /agent-harness/run                  -> 200 OK (optionally { id })
-//
-// Shapes below match the real types in ../../types so nothing else changes.
-import type {
-  AgentHarnessRunRequest,
-  Dataset,
-  HarnessAdapterId,
-  MetricsResponse,
-} from '../../types';
-
-export const USE_HARNESS_MOCK = true;
-
-// Simulated network latency so skeletons/spinners are exercised.
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-// ---- Agents (static catalog — adapters live server-side) ------------------
-export const HARNESS_AGENTS: { id: HarnessAdapterId; title: string; desc: string }[] = [
-  { id: 'hermes', title: 'Hermes', desc: 'Lightweight tool-calling agent runtime' },
-  { id: 'cowork', title: 'Co-Work', desc: 'Document-focused agent (API / MCP endpoint)' },
-];
-
-// ---- Use cases (filter chips on the Test Suite step) ----------------------
-export const HARNESS_USE_CASES = [
-  'Tool Calling',
-  'Document reading',
-  'Spreadsheet editing',
-  'Document editing',
-] as const;
-
-// ---- Suites: the 4 benchmark suites from the spec -------------------------
-export const MOCK_HARNESS_SUITES: Dataset[] = [
-  {
-    id: 'harness-bfcl',
-    name: 'BFCL',
-    description:
-      'Berkeley Function Calling Leaderboard — right tool, right arguments: simple, parallel, multi-turn and "no tool needed" cases.',
-    category: 'Agents',
-    eval_type: 'agent_harness',
-    dataset_type: 'deepeval',
-    question_count: 400,
-    dataset_categories: ['Simple', 'Parallel', 'Multi-turn', 'No tool needed'],
-    use_case: 'Tool Calling',
-    scoring: 'Tool name + argument match; state check for multi-turn',
-  },
-  {
-    id: 'harness-financebench',
-    name: 'FinanceBench',
-    description: 'Answering questions from long financial reports.',
-    category: 'Agents',
-    eval_type: 'agent_harness',
-    dataset_type: 'deepeval',
-    question_count: 150,
-    dataset_categories: ['Metrics-generated', 'Domain-relevant', 'Novel-generated'],
-    use_case: 'Document reading',
-    scoring: 'Answer correctness (LLM judge + human spot check)',
-  },
-  {
-    id: 'harness-spreadsheet',
-    name: 'Spreadsheet',
-    description: 'Real spreadsheet tasks: formulas, cleaning and edits.',
-    category: 'Agents',
-    eval_type: 'agent_harness',
-    dataset_type: 'deepeval',
-    question_count: 200,
-    dataset_categories: ['Formulas', 'Cleaning', 'Edits'],
-    use_case: 'Spreadsheet editing',
-    scoring: 'Output file compared with expected file',
-  },
-  {
-    id: 'harness-inhouse-docs',
-    name: 'In-house document task set',
-    description:
-      'Edit docx / pptx / xlsx, write reports and documentation from sources. 60–100 real team tasks with a domain-written pass/fail checklist.',
-    category: 'Agents',
-    eval_type: 'agent_harness',
-    dataset_type: 'custom',
-    question_count: 80,
-    dataset_categories: ['Word tables', 'Slides from report', 'Spreadsheet fixes', 'Summaries', 'User guides'],
-    use_case: 'Document editing',
-    scoring: 'Checklist rubric + LLM judge + file checks',
-  },
-];
-
-// ---- Scorers (shown as the Metrics step's chips in harness mode) ----------
-export const MOCK_HARNESS_METRICS: MetricsResponse = {
-  eval_type: 'agent_harness',
-  all_metrics: [
-    'Task Success Rate',
-    'Task Completion',
-    'Tool Correctness',
-    'Tool-call Accuracy',
-    'Answer Faithfulness',
-    'Steps per Task',
-    'Wasted Steps',
-    'Cost per Task',
-    'Time per Task',
-    'Error Types',
-  ],
-  custom: [],
-};
-
-// ---- Mock "API" -----------------------------------------------------------
-export async function mockGetHarnessSuites(): Promise<Dataset[]> {
-  await delay(450);
-  return MOCK_HARNESS_SUITES.map((s) => ({ ...s }));
-}
-
-export async function mockGetHarnessMetrics(): Promise<MetricsResponse> {
-  await delay(350);
-  return { ...MOCK_HARNESS_METRICS, all_metrics: [...MOCK_HARNESS_METRICS.all_metrics] };
-}
-
-export async function mockRunAgentHarness(payload: AgentHarnessRunRequest): Promise<void> {
-  await delay(900);
-  // Visible in the console so you can inspect exactly what the real backend
-  // will receive once USE_HARNESS_MOCK is turned off.
-  // eslint-disable-next-line no-console
-  console.info('[harness mock] POST /agent-harness/run', payload);
-}
 
 
 
@@ -5267,17 +5247,6 @@ export async function mockRunAgentHarness(payload: AgentHarnessRunRequest): Prom
 
 
 
-
-
-
-
-
-
-
-
-
-
-//Evaluations.ts
 //Evaluations.ts
 import api from '../axiosInstance';
 import {
@@ -5302,6 +5271,7 @@ import type {
   GenerateInstructionRequest,
   GenerateInstructionResponse,
   MetricsResponse,
+  HarbourDatasetCategoriesResponse,
 } from '../../types';
 
 // Re-exported for convenience so existing imports of these two request
@@ -5404,6 +5374,17 @@ export const evaluationsApi = {
           .get<DatasetsResponse>('/datasets', { params: { eval_type: 'agent_harness' } })
           .then((r) => r.data.datasets || []),
 
+  // GET /harbour/datasets/{dataset_name}/categories — task categories of a
+  // harness suite (BFCL v4 -> dataset_name 'bfcl'). Called by
+  // NewEvaluation.tsx when the user selects the suite in the Test Suite
+  // step. Not behind USE_HARNESS_MOCK — always hits the real endpoint.
+  // Response: { dataset, version, n_tasks, n_categories,
+  //             categories: [{ name, n_tasks }] }
+  getHarbourDatasetCategories: (datasetName: string) =>
+    api
+      .get<HarbourDatasetCategoriesResponse>(`/harbour/datasets/${encodeURIComponent(datasetName)}/categories`)
+      .then((r) => r.data),
+
   // GET /metrics?eval_type=agent_harness — scorer list for harness mode
   // (same MetricsResponse shape as the normal metrics endpoint). Used by
   // metricsSlice.fetchMetrics. MOCKED while USE_HARNESS_MOCK is true.
@@ -5459,3 +5440,199 @@ export const evaluationsApi = {
   checkMultimodal: (modelIds: string[]) =>
     api.post<void>('/models/check-multimodal', { model_ids: modelIds }).then(() => undefined),
 };
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// api/mock/harnessMock.ts
+//
+// MOCK DATA for the Document-agent harness flow (Workstream 2).
+// Everything the wizard needs from the backend for harness mode lives here,
+// behind one switch, so swapping to real endpoints later is a one-line change:
+//
+//   export const USE_HARNESS_MOCK = false;
+//
+// With the flag off, evaluationsApi (api/endpoints/evaluations.ts) calls:
+//   GET  /datasets?eval_type=agent_harness   -> Dataset[] (with use_case)
+//   GET  /metrics?eval_type=agent_harness    -> MetricsResponse
+//   POST /agent-harness/run                  -> 200 OK (optionally { id })
+//
+// Shapes below match the real types in ../../types so nothing else changes.
+import type {
+  AgentHarnessRunRequest,
+  Dataset,
+  HarnessAdapterId,
+  MetricsResponse,
+} from '../../types';
+
+export const USE_HARNESS_MOCK = true;
+
+// Simulated network latency so skeletons/spinners are exercised.
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// ---- Agents (static catalog — adapters live server-side) ------------------
+export const HARNESS_AGENTS: { id: HarnessAdapterId; title: string; desc: string }[] = [
+  { id: 'hermes', title: 'Hermes', desc: 'Lightweight tool-calling agent runtime' },
+  { id: 'cowork', title: 'Co-Work', desc: 'Document-focused agent (API / MCP endpoint)' },
+];
+
+// ---- Use cases (filter chips on the Test Suite step) ----------------------
+export const HARNESS_USE_CASES = [
+  'Tool Calling',
+  'Document reading',
+  'Spreadsheet editing',
+  'Document editing',
+] as const;
+
+// ---- Suites: the 4 benchmark suites from the spec -------------------------
+export const MOCK_HARNESS_SUITES: Dataset[] = [
+  {
+    id: 'harness-bfcl',
+    name: 'BFCL',
+    description:
+      'Berkeley Function Calling Leaderboard — right tool, right arguments: simple, parallel, multi-turn and "no tool needed" cases.',
+    category: 'Agents',
+    eval_type: 'agent_harness',
+    dataset_type: 'deepeval',
+    question_count: 400,
+    dataset_categories: ['Simple', 'Parallel', 'Multi-turn', 'No tool needed'],
+    use_case: 'Tool Calling',
+    scoring: 'Tool name + argument match; state check for multi-turn',
+  },
+  {
+    id: 'harness-financebench',
+    name: 'FinanceBench',
+    description: 'Answering questions from long financial reports.',
+    category: 'Agents',
+    eval_type: 'agent_harness',
+    dataset_type: 'deepeval',
+    question_count: 150,
+    dataset_categories: ['Metrics-generated', 'Domain-relevant', 'Novel-generated'],
+    use_case: 'Document reading',
+    scoring: 'Answer correctness (LLM judge + human spot check)',
+  },
+  {
+    id: 'harness-spreadsheet',
+    name: 'Spreadsheet',
+    description: 'Real spreadsheet tasks: formulas, cleaning and edits.',
+    category: 'Agents',
+    eval_type: 'agent_harness',
+    dataset_type: 'deepeval',
+    question_count: 200,
+    dataset_categories: ['Formulas', 'Cleaning', 'Edits'],
+    use_case: 'Spreadsheet editing',
+    scoring: 'Output file compared with expected file',
+  },
+  {
+    id: 'harness-inhouse-docs',
+    name: 'In-house document task set',
+    description:
+      'Edit docx / pptx / xlsx, write reports and documentation from sources. 60–100 real team tasks with a domain-written pass/fail checklist.',
+    category: 'Agents',
+    eval_type: 'agent_harness',
+    dataset_type: 'custom',
+    question_count: 80,
+    dataset_categories: ['Word tables', 'Slides from report', 'Spreadsheet fixes', 'Summaries', 'User guides'],
+    use_case: 'Document editing',
+    scoring: 'Checklist rubric + LLM judge + file checks',
+  },
+];
+
+// ---- STATIC Test Suite for agent harness evaluation -----------------------
+// The Test Suite step shows exactly ONE dataset, BFCL v4, defined here and
+// used directly by NewEvaluation.tsx — the dataset list itself makes no API
+// call. Its task categories are NOT static: when the user selects BFCL v4
+// the wizard calls GET /harbour/datasets/{harbour_dataset_name}/categories
+// (harbour_dataset_name = 'bfcl'), fills `dataset_categories` with the
+// returned category names and `question_count` with the returned n_tasks.
+// The ticked categories are sent as `selected_categories` on the suite in
+// POST /agent-harness/run.
+export const BFCL_V4_DATASET_ID = 'harness-bfcl-v4';
+
+export const STATIC_HARNESS_SUITES: Dataset[] = [
+  {
+    id: BFCL_V4_DATASET_ID,
+    name: 'BFCL v4',
+    description:
+      'Berkeley Function Calling Leaderboard v4 — right tool, right arguments across simple, multiple, parallel, live and relevance / irrelevance tasks.',
+    category: 'Agents',
+    eval_type: 'agent_harness',
+    dataset_type: 'deepeval',
+    // Filled from the categories response (n_tasks / categories[].name).
+    question_count: 0,
+    dataset_categories: [],
+    harbour_dataset_name: 'bfcl',
+    use_case: 'Tool Calling',
+    scoring: 'Tool name + argument match',
+  },
+];
+
+// ---- Scorers (shown as the Metrics step's chips in harness mode) ----------
+export const MOCK_HARNESS_METRICS: MetricsResponse = {
+  eval_type: 'agent_harness',
+  all_metrics: [
+    'Task Success Rate',
+    'Task Completion',
+    'Tool Correctness',
+    'Tool-call Accuracy',
+    'Answer Faithfulness',
+    'Steps per Task',
+    'Wasted Steps',
+    'Cost per Task',
+    'Time per Task',
+    'Error Types',
+  ],
+  custom: [],
+};
+
+// ---- Mock "API" -----------------------------------------------------------
+export async function mockGetHarnessSuites(): Promise<Dataset[]> {
+  await delay(450);
+  return MOCK_HARNESS_SUITES.map((s) => ({ ...s }));
+}
+
+export async function mockGetHarnessMetrics(): Promise<MetricsResponse> {
+  await delay(350);
+  return { ...MOCK_HARNESS_METRICS, all_metrics: [...MOCK_HARNESS_METRICS.all_metrics] };
+}
+
+export async function mockRunAgentHarness(payload: AgentHarnessRunRequest): Promise<void> {
+  await delay(900);
+  // Visible in the console so you can inspect exactly what the real backend
+  // will receive once USE_HARNESS_MOCK is turned off.
+  // eslint-disable-next-line no-console
+  console.info('[harness mock] POST /agent-harness/run', payload);
+}
