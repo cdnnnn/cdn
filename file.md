@@ -292,8 +292,7 @@ const displayNumInput = (v: number | undefined): number | string =>
   v === undefined || Number.isNaN(v) ? '' : v;
 
 // Name presets, one per eval type, tagged with the type they fit. Kept to
-// three so the Presets card is about as tall as the Quick add card beside
-// it. On the Name step, the preset for the type already picked (if the user
+// three; they sit in the Quick add card's "Name" row. On the Name step, the preset for the type already picked (if the user
 // came back from a later step) is listed first.
 const SUGGESTED_NAMES: { name: string; kind: 'LLM' | 'Agent' | 'RAG' }[] = [
   { name: 'LLM Baseline Benchmark', kind: 'LLM' },
@@ -2339,12 +2338,11 @@ export default function NewEvaluation() {
     ...(draft.type === 'rag' ? filteredModels : tableModels).map((m) => m.id),
     ...availableModels.map((m) => m.id),
   ];
-  // ---- Name step: quick add (single choice) ------------------------------
+  // ---- Name step: quick add -----------------------------------------------
   // Date-based tags computed from today's date, so they are always current:
   // today ("Dec 2"), the ISO week ("Week 49"), the month ("Dec 2026"), the
   // quarter ("Q4"), quarter and year ("Q4 2026") and the half ("H2 2026").
-  // Only one can be on the name at a time: it is kept at the end of the
-  // name, picking another replaces it, and picking the active one removes it.
+  // Used by the Quick add names below.
   const nameTokens = (() => {
     const now = new Date();
     const year = now.getFullYear();
@@ -2368,25 +2366,15 @@ export default function NewEvaluation() {
   const orderedPresets = typeKind
     ? [...SUGGESTED_NAMES.filter((p) => p.kind === typeKind), ...SUGGESTED_NAMES.filter((p) => p.kind !== typeKind)]
     : SUGGESTED_NAMES;
-  // The quick-add tag currently at the end of the name, if any (longest
-  // match first, so "Q4 2026" wins over "Q4").
-  const activeNameToken = (() => {
-    const lower = draft.name.trim().toLowerCase();
-    return (
-      [...nameTokens]
-        .sort((x, y) => y.value.length - x.value.length)
-        .find((t) => {
-          const v = t.value.toLowerCase();
-          return lower === v || lower.endsWith(` ${v}`);
-        })?.value ?? null
-    );
-  })();
-  const toggleNameToken = (token: string) => {
-    const trimmed = draft.name.trim();
-    const base = activeNameToken ? trimmed.slice(0, trimmed.length - activeNameToken.length).trim() : trimmed;
-    const next = activeNameToken === token ? base : `${base} ${token}`.trim();
-    dispatch(setDraft({ name: next }));
-  };
+  // Quick add: ready-made names, each a preset joined to a current date tag
+  // with " - " (e.g. "LLM Baseline Benchmark - Q4 2026"). Two per preset
+  // (month, quarter + year), the picked type's preset first. Clicking one
+  // fills the name; clicking the active one clears it.
+  const quickNames = orderedPresets.flatMap((p) =>
+    nameTokens
+      .filter((t) => t.label === 'Month' || t.label === 'Quarter + year')
+      .map((t) => ({ name: `${p.name} - ${t.value}`, kind: p.kind }))
+  );
 
   // Search field of whichever list header is on screen (one step at a time).
   // Pressing "/" anywhere outside a text field jumps to it.
@@ -2972,7 +2960,7 @@ export default function NewEvaluation() {
                 <div className={styles.ev__anim} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                   {/* STEP 0 — NAME
                       Main column: a hero "Run name" card (large input, live
-                      status, Enter hint), then Quick add and Presets side by side
+                      status, Enter hint), then one Quick add card (ready-made names)
                       as compact pills, then the naming tips. Side column: a live
                       preview of the row this run will get in History. Same fields
                       and behaviour as before; only the layout and styles changed. */}
@@ -3036,73 +3024,40 @@ export default function NewEvaluation() {
                           </div>
                         </div>
 
-                        <div className={`${styles['ev__hm-grid']} ${styles['ev__hm-grid--stretch']}`}>
-                          {/* Quick add: append a period, version or date to the name
-                              in one click (click again to take it back off). */}
-                          <div className={styles['ev__hm-card']}>
-                            <div className={styles['ev__hm-head']}>
-                              <span className={styles['ev__hm-icon']}>
-                                <Plus size={16} />
-                              </span>
-                              <div>
-                                <p className={styles['ev__hm-title']}>Quick add</p>
-                                <p className={styles['ev__hm-sub']}>Add one date tag, always current. Pick another to swap it, or click it again to remove it.</p>
-                              </div>
-                            </div>
-                            <div className={styles['ev__hm-pills']} role="radiogroup" aria-label="Quick add a date tag">
-                              {nameTokens.map((t) => {
-                                const on = activeNameToken === t.value;
-                                return (
-                                  <button
-                                    key={t.label}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={on}
-                                    className={`${styles['ev__hm-pill']} ${on ? styles['ev__hm-pill--on'] : ''}`}
-                                    onClick={() => toggleNameToken(t.value)}
-                                  >
-                                    <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
-                                    <span className={styles['ev__hm-pill-name']}>{t.value}</span>
-                                    <span className={`${styles['ev__nm-kind']} ${styles['ev__nm-kind--any']}`}>{t.label}</span>
-                                  </button>
-                                );
-                              })}
+                        {/* Quick add: one list of ready-made names ("<preset> - <date tag>").
+                            Click one to use it, then edit it above if needed. */}
+                        <div className={styles['ev__hm-card']}>
+                          <div className={styles['ev__hm-head']}>
+                            <span className={styles['ev__hm-icon']}>
+                              <Sparkles size={16} />
+                            </span>
+                            <div>
+                              <p className={styles['ev__hm-title']}>Quick add</p>
+                              <p className={styles['ev__hm-sub']}>
+                                Pick a ready-made name, then edit it above if needed. Click it again to clear.
+                              </p>
                             </div>
                           </div>
-
-                          {/* Presets: replace the name with a suggested one. */}
-                          <div className={styles['ev__hm-card']}>
-                            <div className={styles['ev__hm-head']}>
-                              <span className={styles['ev__hm-icon']}>
-                                <Sparkles size={16} />
-                              </span>
-                              <div>
-                                <p className={styles['ev__hm-title']}>Start from a preset</p>
-                                <p className={styles['ev__hm-sub']}>Common LLM, Agent and RAG runs. Pick one, then edit it above.</p>
-                              </div>
-                            </div>
-                            <div className={styles['ev__hm-pills']}>
-                              {orderedPresets.map((p) => {
-                                const on = draft.name === p.name;
-                                return (
-                                  <button
-                                    key={p.name}
-                                    type="button"
-                                    className={`${styles['ev__hm-pill']} ${on ? styles['ev__hm-pill--on'] : ''}`}
-                                    aria-pressed={on}
-                                    onClick={() => dispatch(setDraft({ name: p.name }))}
-                                  >
-                                    <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
-                                      <Check size={11} strokeWidth={3} />
-                                    </span>
-                                    <span className={styles['ev__hm-pill-name']}>{p.name}</span>
-                                    <span className={`${styles['ev__nm-kind']} ${styles[`ev__nm-kind--${p.kind.toLowerCase()}`]}`}>
-                                      {p.kind}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
+                          <div className={styles['ev__hm-pills']} role="radiogroup" aria-label="Quick add a name">
+                            {quickNames.map((q) => {
+                              const on = draft.name.trim() === q.name;
+                              return (
+                                <button
+                                  key={q.name}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={on}
+                                  className={`${styles['ev__hm-pill']} ${on ? styles['ev__hm-pill--on'] : ''}`}
+                                  onClick={() => dispatch(setDraft({ name: on ? '' : q.name }))}
+                                >
+                                  <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
+                                  <span className={styles['ev__hm-pill-name']}>{q.name}</span>
+                                  <span className={`${styles['ev__nm-kind']} ${styles[`ev__nm-kind--${q.kind.toLowerCase()}`]}`}>
+                                    {q.kind}
+                                  </span>
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
 
@@ -5495,6 +5450,11 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
+
+
+
 
 
 
