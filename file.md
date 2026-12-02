@@ -3134,10 +3134,14 @@ export default function NewEvaluation() {
                     </div>
                   )}
 
-                  {/* STEP 1 — TYPE */}
+                  {/* STEP 1 — TYPE
+                      Same card language as the Name and Metrics steps: three
+                      large type tiles, then (Agent only) an "Agent setup" card
+                      with numbered sections. Same options, state changes and
+                      validation as before; only the markup and styles changed. */}
                   {step === 1 && (
-                    <>
-                      <div className={styles.ev__options}>
+                    <div className={styles.ev__ty}>
+                      <div className={styles['ev__ty-tiles']} role="radiogroup" aria-label="Evaluation type">
                         {TYPE_OPTIONS.map((o) => {
                           const Icon = o.icon;
                           const on = draft.type === o.value;
@@ -3145,253 +3149,243 @@ export default function NewEvaluation() {
                             <button
                               key={o.value}
                               type="button"
-                              className={`${styles.ev__option} ${on ? styles['ev__option--on'] : ''} ${
-                                o.disabled ? styles['ev__option--off'] : ''
-                              }`}
+                              role="radio"
+                              aria-checked={on}
+                              className={`${styles['ev__ty-tile']} ${on ? styles['ev__ty-tile--on'] : ''} ${
+                                o.disabled ? styles['ev__ty-tile--off'] : ''
+                              } ${o.variant ? styles[`ev__ty-tile--${o.variant}`] : ''}`}
                               onClick={() => !o.disabled && dispatch(setDraftType(o.value))}
                               disabled={o.disabled}
                             >
-                              <span
-                                className={`${styles['ev__option-icon']} ${
-                                  o.variant ? styles[`ev__option-icon--${o.variant}`] : ''
-                                }`}
-                              >
-                                <Icon size={20} />
-                              </span>
-                              <span className={styles['ev__option-main']}>
-                                <span className={styles['ev__option-name']}>
-                                  {o.label}
-                                  {o.disabled && <span className={styles.ev__badge}>Soon</span>}
+                              <span className={styles['ev__ty-tile-top']}>
+                                <span className={styles['ev__ty-tile-icon']}>
+                                  <Icon size={20} />
                                 </span>
-                                <span className={styles['ev__option-desc']}>{o.sub}</span>
+                                {o.disabled ? (
+                                  <span className={styles['ev__hm-badge']}>Soon</span>
+                                ) : (
+                                  <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
+                                )}
                               </span>
-                              {on && (
-                                <span className={styles.ev__mark}>
-                                  <Check size={13} strokeWidth={3} />
-                                </span>
-                              )}
+                              <span className={styles['ev__ty-tile-name']}>{o.label}</span>
+                              <span className={styles['ev__ty-tile-desc']}>{o.sub}</span>
                             </button>
                           );
                         })}
                       </div>
 
                       {/* Agent setup — the two follow-up choices that only apply to
-                          Agent, as one panel with numbered steps:
+                          Agent, as one card with numbered sections:
                             1. how to test (Standard benchmark / Document-agent harness)
                             2. harness: which agents to compare (required)
                                standard: which framework (optional)
                           The two modes are mutually exclusive, so switching clears
                           agentFramework (harness) / harness picks (standard). */}
                       {draft.type === 'agent' && (
-                        <div className={`${styles.ev__asetup} ${styles.ev__anim}`}>
-                          <div className={styles['ev__asetup-head']}>
-                            <span className={`${styles['ev__option-icon']} ${styles['ev__option-icon--agent']}`}>
-                              <Bot size={18} />
+                        <div className={`${styles['ev__hm-card']} ${styles.ev__anim}`}>
+                          <div className={styles['ev__hm-head']}>
+                            <span className={`${styles['ev__hm-icon']} ${styles['ev__ty-agent-icon']}`}>
+                              <Bot size={16} />
                             </span>
-                            <div className={styles['ev__asetup-title']}>
-                              <h3>Agent setup</h3>
-                              <p>Two more choices, because you picked Agent.</p>
+                            <div>
+                              <p className={styles['ev__hm-title']}>Agent setup</p>
+                              <p className={styles['ev__hm-sub']}>Two more choices, because you picked Agent.</p>
                             </div>
-                            {isHarness && draft.harnessAgents.length === 0 ? (
-                              <span className={`${styles['ev__asetup-status']} ${styles['ev__asetup-status--todo']}`}>
-                                1 choice left
-                              </span>
-                            ) : (
-                              <span className={styles['ev__asetup-status']}>
-                                <Check size={12} strokeWidth={3} /> All set
-                              </span>
-                            )}
+                            <div className={styles['ev__hm-head-side']}>
+                              {isHarness && draft.harnessAgents.length === 0 ? (
+                                <span className={styles['ev__nm-status']}>1 choice left</span>
+                              ) : (
+                                <span className={`${styles['ev__nm-status']} ${styles['ev__nm-status--ok']}`}>
+                                  <Check size={12} strokeWidth={3} /> All set
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           {/* 1 — how to test */}
-                          <div className={styles['ev__asetup-step']}>
-                            <span className={`${styles['ev__asetup-n']} ${styles['ev__asetup-n--done']}`}>
-                              <Check size={12} strokeWidth={3} />
-                            </span>
-                            <div className={styles['ev__asetup-body']}>
-                              <p className={styles['ev__asetup-q']}>How should the agent be tested?</p>
-                              <div className={styles['ev__asetup-grid']}>
-                                {[
-                                  {
-                                    v: false,
-                                    icon: Bot,
-                                    l: 'Standard benchmark',
-                                    d: 'Run one agent on a single agent benchmark. You can add the framework it runs on.',
-                                    tags: ['One benchmark', 'Optional framework'],
-                                  },
-                                  {
-                                    v: true,
-                                    icon: Layers,
-                                    l: 'Document-agent harness',
-                                    d: 'Compare agents on the same document tasks, each in a clean sandbox, with one scorecard.',
-                                    tags: [...HARNESS_USE_CASES],
-                                  },
-                                ].map((o) => {
-                                  const on = draft.agentHarness === o.v;
-                                  const ModeIcon = o.icon;
+                          <section className={styles['ev__ty-sec']}>
+                            <div className={styles['ev__ty-sec-head']}>
+                              <span className={`${styles['ev__ty-num']} ${styles['ev__ty-num--done']}`}>
+                                <Check size={12} strokeWidth={3} />
+                              </span>
+                              <p className={styles['ev__ty-q']}>How should the agent be tested?</p>
+                            </div>
+                            <div className={styles['ev__ty-choices']}>
+                              {[
+                                {
+                                  v: false,
+                                  icon: Bot,
+                                  l: 'Standard benchmark',
+                                  d: 'Run one agent on a single agent benchmark. You can add the framework it runs on.',
+                                  tags: ['One benchmark', 'Optional framework'],
+                                },
+                                {
+                                  v: true,
+                                  icon: Layers,
+                                  l: 'Document-agent harness',
+                                  d: 'Compare agents on the same document tasks, each in a clean sandbox, with one scorecard.',
+                                  tags: [...HARNESS_USE_CASES],
+                                },
+                              ].map((o) => {
+                                const on = draft.agentHarness === o.v;
+                                const ModeIcon = o.icon;
+                                return (
+                                  <button
+                                    key={String(o.v)}
+                                    type="button"
+                                    className={`${styles['ev__ty-choice']} ${on ? styles['ev__ty-choice--on'] : ''}`}
+                                    aria-pressed={on}
+                                    onClick={() => {
+                                      if (on) return;
+                                      dispatch(
+                                        setDraft({
+                                          agentHarness: o.v,
+                                          agentFramework: o.v ? null : draft.agentFramework,
+                                          harnessAgents: o.v ? draft.harnessAgents : [],
+                                          harnessSuiteIds: [],
+                                          // the scorer catalog differs per mode, so drop stale picks
+                                          metrics: [],
+                                          retestOnWrong: false,
+                                          retestVerifyMetric: null,
+                                        })
+                                      );
+                                    }}
+                                  >
+                                    <span className={styles['ev__ty-choice-head']}>
+                                      <span className={styles['ev__ty-choice-icon']}>
+                                        <ModeIcon size={15} />
+                                      </span>
+                                      <span className={styles['ev__ty-choice-name']}>{o.l}</span>
+                                      <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
+                                    </span>
+                                    <span className={styles['ev__ty-choice-desc']}>{o.d}</span>
+                                    <span className={styles['ev__ty-tags']}>
+                                      {o.tags.map((t) => (
+                                        <span key={t} className={styles['ev__ty-tag']}>
+                                          {t}
+                                        </span>
+                                      ))}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </section>
+
+                          {/* 2 — harness: agents to compare (required) */}
+                          {isHarness && (
+                            <section className={styles['ev__ty-sec']}>
+                              <div className={styles['ev__ty-sec-head']}>
+                                <span
+                                  className={`${styles['ev__ty-num']} ${
+                                    draft.harnessAgents.length > 0 ? styles['ev__ty-num--done'] : styles['ev__ty-num--active']
+                                  }`}
+                                >
+                                  {draft.harnessAgents.length > 0 ? <Check size={12} strokeWidth={3} /> : 2}
+                                </span>
+                                <p className={styles['ev__ty-q']}>Which agents should be compared?</p>
+                                <span className={styles['ev__hm-count']}>Pick one or more</span>
+                              </div>
+                              <div className={styles['ev__ty-choices']}>
+                                {HARNESS_AGENTS.map((a) => {
+                                  const on = draft.harnessAgents.includes(a.id);
                                   return (
                                     <button
-                                      key={String(o.v)}
+                                      key={a.id}
                                       type="button"
-                                      className={`${styles.ev__acard} ${on ? styles['ev__acard--on'] : ''}`}
+                                      className={`${styles['ev__ty-choice']} ${on ? styles['ev__ty-choice--on'] : ''}`}
                                       aria-pressed={on}
-                                      onClick={() => {
-                                        if (on) return;
+                                      onClick={() =>
                                         dispatch(
-                                          setDraft({
-                                            agentHarness: o.v,
-                                            agentFramework: o.v ? null : draft.agentFramework,
-                                            harnessAgents: o.v ? draft.harnessAgents : [],
-                                            harnessSuiteIds: [],
-                                            // the scorer catalog differs per mode, so drop stale picks
-                                            metrics: [],
-                                            retestOnWrong: false,
-                                            retestVerifyMetric: null,
-                                          })
-                                        );
-                                      }}
+                                          setDraft({ harnessAgents: toggle(draft.harnessAgents, a.id) as HarnessAdapterId[] })
+                                        )
+                                      }
                                     >
-                                      <span className={styles['ev__acard-head']}>
-                                        <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
-                                        <span className={styles['ev__srow-icon']}>
-                                          <ModeIcon size={15} />
+                                      <span className={styles['ev__ty-choice-head']}>
+                                        <span className={styles['ev__ty-choice-icon']}>
+                                          <Waypoints size={15} />
                                         </span>
-                                        <span className={styles['ev__acard-name']}>{o.l}</span>
+                                        <span className={styles['ev__ty-choice-name']}>{a.title}</span>
+                                        <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
+                                          <Check size={11} strokeWidth={3} />
+                                        </span>
                                       </span>
-                                      <span className={styles['ev__acard-desc']}>{o.d}</span>
-                                      <span className={styles['ev__acard-tags']}>
-                                        {o.tags.map((t) => (
-                                          <span key={t} className={`${styles.ev__pilltag} ${on ? '' : styles['ev__pilltag--muted']}`}>
-                                            {t}
-                                          </span>
-                                        ))}
-                                      </span>
+                                      <span className={styles['ev__ty-choice-desc']}>{a.desc}</span>
                                     </button>
                                   );
                                 })}
                               </div>
-                            </div>
-                          </div>
-
-                          {/* 2 — harness: agents to compare (required) */}
-                          {isHarness && (
-                            <div className={styles['ev__asetup-step']}>
-                              <span
-                                className={`${styles['ev__asetup-n']} ${
-                                  draft.harnessAgents.length > 0 ? styles['ev__asetup-n--done'] : styles['ev__asetup-n--active']
-                                }`}
-                              >
-                                {draft.harnessAgents.length > 0 ? <Check size={12} strokeWidth={3} /> : 2}
-                              </span>
-                              <div className={styles['ev__asetup-body']}>
-                                <p className={styles['ev__asetup-q']}>
-                                  Which agents should be compared? <span>Pick one or more</span>
+                              {draft.harnessAgents.length === 0 ? (
+                                <p className={`${styles['ev__ty-note']} ${styles['ev__ty-note--req']}`}>
+                                  <AlertTriangle size={13} /> Select at least one agent to continue.
                                 </p>
-                                <div className={styles['ev__asetup-grid']}>
-                                  {HARNESS_AGENTS.map((a) => {
-                                    const on = draft.harnessAgents.includes(a.id);
-                                    return (
-                                      <button
-                                        key={a.id}
-                                        type="button"
-                                        className={`${styles.ev__acard} ${on ? styles['ev__acard--on'] : ''}`}
-                                        aria-pressed={on}
-                                        onClick={() =>
-                                          dispatch(
-                                            setDraft({ harnessAgents: toggle(draft.harnessAgents, a.id) as HarnessAdapterId[] })
-                                          )
-                                        }
-                                      >
-                                        <span className={styles['ev__acard-head']}>
-                                          <span className={`${styles.ev__check} ${on ? styles['ev__check--on'] : ''}`}>
-                                            {on && <Check size={11} strokeWidth={3} />}
-                                          </span>
-                                          <span className={styles['ev__srow-icon']}>
-                                            <Waypoints size={15} />
-                                          </span>
-                                          <span className={styles['ev__acard-name']}>{a.title}</span>
-                                        </span>
-                                        <span className={styles['ev__acard-desc']}>{a.desc}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                                {draft.harnessAgents.length === 0 ? (
-                                  <p className={`${styles['ev__asetup-sum']} ${styles['ev__asetup-sum--req']}`}>
-                                    <AlertTriangle size={13} /> Select at least one agent to continue.
-                                  </p>
-                                ) : (
-                                  <p className={styles['ev__asetup-sum']}>
-                                    <Info size={13} />
-                                    {draft.harnessAgents.length === 1 ? (
-                                      <span>
-                                        <b>{harnessAgentTitles[0]}</b> runs alone. Add another agent to compare them side by side.
-                                      </span>
-                                    ) : (
-                                      <span>
-                                        <b>{harnessAgentTitles.join(' vs ')}</b>: same tasks, same sandbox, one scorecard.
-                                      </span>
-                                    )}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
+                              ) : (
+                                <p className={styles['ev__ty-note']}>
+                                  <Info size={13} />
+                                  {draft.harnessAgents.length === 1 ? (
+                                    <span>
+                                      <b>{harnessAgentTitles[0]}</b> runs alone. Add another agent to compare them side by side.
+                                    </span>
+                                  ) : (
+                                    <span>
+                                      <b>{harnessAgentTitles.join(' vs ')}</b>: same tasks, same sandbox, one scorecard.
+                                    </span>
+                                  )}
+                                </p>
+                              )}
+                            </section>
                           )}
 
                           {/* 2 — standard: framework (optional) */}
                           {!isHarness && (
-                            <div className={styles['ev__asetup-step']}>
-                              <span
-                                className={`${styles['ev__asetup-n']} ${draft.agentFramework ? styles['ev__asetup-n--done'] : ''}`}
-                              >
-                                {draft.agentFramework ? <Check size={12} strokeWidth={3} /> : 2}
-                              </span>
-                              <div className={styles['ev__asetup-body']}>
-                                <p className={styles['ev__asetup-q']}>
-                                  Which framework does the agent run on? <span>Optional</span>
-                                </p>
-                                <div className={styles['ev__asetup-grid']}>
-                                  {AGENT_FRAMEWORKS.map((f) => {
-                                    const on = draft.agentFramework === f.id;
-                                    return (
-                                      <button
-                                        key={f.id}
-                                        type="button"
-                                        className={`${styles.ev__acard} ${on ? styles['ev__acard--on'] : ''}`}
-                                        aria-pressed={on}
-                                        onClick={() => dispatch(setDraft({ agentFramework: on ? null : f.id }))}
-                                      >
-                                        <span className={styles['ev__acard-head']}>
-                                          <span className={`${styles.ev__check} ${on ? styles['ev__check--on'] : ''}`}>
-                                            {on && <Check size={11} strokeWidth={3} />}
-                                          </span>
-                                          <span className={styles['ev__srow-icon']}>
-                                            <Waypoints size={15} />
-                                          </span>
-                                          <span className={styles['ev__acard-name']}>{f.title}</span>
-                                        </span>
-                                        <span className={styles['ev__acard-desc']}>{f.desc}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                                <p className={styles['ev__asetup-sum']}>
-                                  <Info size={13} />
-                                  {draft.agentFramework ? (
-                                    <span>
-                                      Runs on <b>{frameworkTitle}</b>. This also decides which test suites the next steps offer.
-                                    </span>
-                                  ) : (
-                                    <span>No framework selected. The run uses an agent benchmark, and scoring needs only a judge model.</span>
-                                  )}
-                                </p>
+                            <section className={styles['ev__ty-sec']}>
+                              <div className={styles['ev__ty-sec-head']}>
+                                <span className={`${styles['ev__ty-num']} ${draft.agentFramework ? styles['ev__ty-num--done'] : ''}`}>
+                                  {draft.agentFramework ? <Check size={12} strokeWidth={3} /> : 2}
+                                </span>
+                                <p className={styles['ev__ty-q']}>Which framework does the agent run on?</p>
+                                <span className={styles['ev__hm-count']}>Optional</span>
                               </div>
-                            </div>
+                              <div className={styles['ev__ty-choices']}>
+                                {AGENT_FRAMEWORKS.map((f) => {
+                                  const on = draft.agentFramework === f.id;
+                                  return (
+                                    <button
+                                      key={f.id}
+                                      type="button"
+                                      className={`${styles['ev__ty-choice']} ${on ? styles['ev__ty-choice--on'] : ''}`}
+                                      aria-pressed={on}
+                                      onClick={() => dispatch(setDraft({ agentFramework: on ? null : f.id }))}
+                                    >
+                                      <span className={styles['ev__ty-choice-head']}>
+                                        <span className={styles['ev__ty-choice-icon']}>
+                                          <Waypoints size={15} />
+                                        </span>
+                                        <span className={styles['ev__ty-choice-name']}>{f.title}</span>
+                                        <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
+                                          <Check size={11} strokeWidth={3} />
+                                        </span>
+                                      </span>
+                                      <span className={styles['ev__ty-choice-desc']}>{f.desc}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <p className={styles['ev__ty-note']}>
+                                <Info size={13} />
+                                {draft.agentFramework ? (
+                                  <span>
+                                    Runs on <b>{frameworkTitle}</b>. This also decides which test suites the next steps offer.
+                                  </span>
+                                ) : (
+                                  <span>No framework selected. The run uses an agent benchmark, and scoring needs only a judge model.</span>
+                                )}
+                              </p>
+                            </section>
                           )}
                         </div>
                       )}
-
-                    </>
+                    </div>
                   )}
 
                   {/* STEP 2 — PROVIDERS */}
@@ -5504,6 +5498,12 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
+
+
+
+
 
 
 
@@ -10922,7 +10922,7 @@ $ev-base-font: 0.8125rem;
   &__nm-hero {
     position: relative;
     overflow: hidden;
-    padding: 22px 24px 20px;
+    padding: 18px 20px;
     background: linear-gradient(180deg, rgba($signal, 0.06) 0%, rgba($signal, 0) 70%), $card;
     &::before {
       content: '';
@@ -10949,22 +10949,22 @@ $ev-base-font: 0.8125rem;
     display: flex;
     align-items: center;
     border: 1.5px solid $line;
-    border-radius: 12px;
+    border-radius: 10px;
     background: $card;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
     &:hover { border-color: $ink-3; }
-    &:focus-within { border-color: $signal; box-shadow: 0 0 0 4px rgba($signal, 0.12); }
+    &:focus-within { border-color: $signal; box-shadow: 0 0 0 3px rgba($signal, 0.12); }
     &--ok { border-color: rgba($signal, 0.45); }
   }
   &__nm-input {
     flex: 1;
     min-width: 0;
-    height: 56px;
-    padding: 0 18px;
+    height: 42px;
+    padding: 0 14px;
     border: 0;
     background: transparent;
     font-family: $display;
-    font-size: 1.5385em;
+    font-size: 1.1538em;
     font-weight: 800;
     letter-spacing: -0.01em;
     color: $ink;
@@ -10973,9 +10973,9 @@ $ev-base-font: 0.8125rem;
   }
   &__nm-clear {
     flex-shrink: 0;
-    width: 30px;
-    height: 30px;
-    margin-right: 12px;
+    width: 26px;
+    height: 26px;
+    margin-right: 8px;
     border: 0;
     border-radius: 8px;
     background: $paper;
@@ -11105,5 +11105,153 @@ $ev-base-font: 0.8125rem;
     &__nm { grid-template-columns: minmax(0, 1fr); }
     &__nm-side { position: static; }
     &__nm-tiplist { grid-template-columns: minmax(0, 1fr); }
+  }
+}
+
+// ===========================================================================
+// Step 2 "What are you evaluating?" — type tiles plus the Agent setup card,
+// in the same card language as the Name and Metrics steps.
+// ===========================================================================
+.ev {
+  &__ty { display: flex; flex-direction: column; gap: 16px; }
+  &__ty-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+
+  // each tile carries its own accent colour (model = signal, agent = violet,
+  // rag = sky) through --ty-accent
+  &__ty-tile {
+    --ty-accent: #{$signal};
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 18px 18px 20px;
+    border: 1.5px solid $line;
+    border-radius: 14px;
+    background: $card;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba($ink, 0.05);
+    transition: border-color 0.15s ease, box-shadow 0.2s ease, transform 0.2s ease;
+    &::after {
+      content: '';
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 3px;
+      background: var(--ty-accent);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.25s ease;
+    }
+    &:hover:not(:disabled) { border-color: $ink-3; transform: translateY(-1px); box-shadow: 0 8px 20px -12px rgba($ink, 0.25); }
+    &--agent { --ty-accent: #{$violet-ink}; }
+    &--rag { --ty-accent: #{$sky-ink}; }
+    &--on, &--on:hover:not(:disabled) {
+      border-color: var(--ty-accent);
+      background: linear-gradient(180deg, color-mix(in srgb, var(--ty-accent) 7%, transparent) 0%, transparent 65%), $card;
+      box-shadow: 0 10px 24px -14px var(--ty-accent);
+      &::after { transform: scaleX(1); }
+    }
+    &--off { opacity: 0.55; cursor: not-allowed; }
+  }
+  &__ty-tile-top { width: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  &__ty-tile-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    color: var(--ty-accent);
+    background: color-mix(in srgb, var(--ty-accent) 12%, transparent);
+  }
+  &__ty-tile--on &__ty-tile-icon { background: var(--ty-accent); color: #fff; }
+  &__ty-tile-name { font-family: $display; font-size: 1.2308em; font-weight: 800; color: $ink; }
+  &__ty-tile-desc { font-size: 0.9231em; line-height: 1.5; color: $ink-2; }
+
+  // Agent setup sections
+  &__ty-agent-icon { background: rgba($violet-ink, 0.12); color: $violet-ink; }
+  &__ty-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+    border: 1px solid $line;
+    border-radius: 12px;
+    background: $paper;
+  }
+  &__ty-sec-head { display: flex; align-items: center; gap: 10px; }
+  &__ty-num {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid $line;
+    background: $card;
+    font-size: 0.8462em;
+    font-weight: 800;
+    color: $ink-2;
+    &--active { border-color: $signal; color: $signal; box-shadow: 0 0 0 3px rgba($signal, 0.12); }
+    &--done { border-color: $ok; background: $ok; color: #fff; }
+  }
+  &__ty-q { font-size: 1em; font-weight: 700; color: $ink; }
+  &__ty-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  &__ty-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    border: 1.5px solid $line;
+    border-radius: 12px;
+    background: $card;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    &:hover { border-color: $ink-3; }
+    &--on, &--on:hover { border-color: $signal; background: $wash; }
+  }
+  &__ty-choice-head { display: flex; align-items: center; gap: 10px; }
+  &__ty-choice-icon {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: $wash;
+    color: $signal;
+  }
+  &__ty-choice--on &__ty-choice-icon { background: $signal; color: #fff; }
+  &__ty-choice-name { flex: 1; min-width: 0; font-weight: 700; color: $ink; }
+  &__ty-choice-desc { font-size: 0.8846em; line-height: 1.5; color: $ink-2; }
+  &__ty-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+  &__ty-tag {
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid $line;
+    background: $card;
+    font-size: 0.7692em;
+    font-weight: 600;
+    color: $ink-2;
+  }
+  &__ty-choice--on &__ty-tag { border-color: rgba($signal, 0.3); color: $signal; }
+  &__ty-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.8846em;
+    line-height: 1.5;
+    color: $ink-2;
+    svg { flex-shrink: 0; margin-top: 2px; }
+    b { color: $ink; }
+    &--req { color: $danger; font-weight: 600; }
+  }
+
+  @media (max-width: 1100px) {
+    &__ty-tiles { grid-template-columns: minmax(0, 1fr); }
   }
 }
