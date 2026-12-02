@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Cpu, ListChecks, Loader2, Rows3 } from 'lucide-react';
+import { Cpu, ListChecks, Loader2, Rows3 } from 'lucide-react';
 import { harnessResultsApi } from '../../api/endpoints/harnessResults';
 import type { HarborRunsResponse } from '../../api/endpoints/harnessResults';
 import { formatDate, isDateField } from '../../utils/formatDate';
@@ -10,9 +10,10 @@ import styles from './HarnessScorecard.module.scss';
 // 'harness'), rendered by History.tsx in place of the per-model results
 // table. It shows GET /harbor/runs/{eval_id} exactly as received:
 //   1. runs               — every run field, one column per run
-//   2. dimension_results  — every trial of the selected run, key columns
-//                           only; open a row for all other fields (grouped),
-//                           dimension_details and dimension_details.recovery
+//   2. dimension_results  — master-detail: the trials of the selected run
+//                           as a list; the selected trial's dimensions,
+//                           timing, other fields, dimension_details and
+//                           dimension_details.recovery on the right
 // Field names are shown as readable labels (raw key on hover). Values are not rounded, rescaled or
 // derived: null shows as "null", a missing field as "—", booleans as
 // true/false. Fields the backend adds later appear automatically after the
@@ -123,25 +124,16 @@ const RUN_GROUPS: { title: string; fields: string[] }[] = [
   { title: 'Scores', fields: ['mean_reward', 'pass_rate'] },
   { title: 'Timing', fields: ['created_at'] },
 ];
-// Dimension Results: the compact table shows these columns (task_name also
-// carries trial_name underneath); every other field is in the opened row,
-// grouped as below. Unknown fields go to "Other".
-const SUMMARY_FIELDS = [
-  'task_name',
-  'reward',
-  'tool_integration_score',
-  'context_management_score',
-  'orchestration_score',
-  'tool_match',
-];
-const DETAIL_GROUPS: { title: string; fields: string[] }[] = [
-  { title: 'Tool Integration', fields: ['tool_integration_score', 'tool_call_count', 'tool_error_count'] },
+// Dimension Results (master-detail): the three dimensions shown as sections
+// for the selected trial, each with its score field and its counters.
+const DIMENSIONS: { key: string; title: string; counters: string[] }[] = [
+  { key: 'tool_integration_score', title: 'Tool Integration', counters: ['tool_call_count', 'tool_error_count'] },
   {
+    key: 'context_management_score',
     title: 'Context Management',
-    fields: ['context_management_score', 'context_truncation_events', 'max_context_tokens'],
+    counters: ['context_truncation_events', 'max_context_tokens'],
   },
-  { title: 'Orchestration', fields: ['orchestration_score', 'orchestration_steps', 'orchestration_replans'] },
-  { title: 'Timing', fields: ['started_at', 'finished_at'] },
+  { key: 'orchestration_score', title: 'Orchestration', counters: ['orchestration_steps', 'orchestration_replans'] },
 ];
 // Fields shown with a thin bar: score-like values between 0 and 1, drawn at
 // exactly that width.
@@ -335,7 +327,7 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
             </span>
             <div>
               <h3>Dimension Results</h3>
-              <p>One row per trial of the selected run. Open a row for its details.</p>
+              <p>One row per trial of the selected run. Pick a trial on the left to see its details.</p>
             </div>
           </div>
           <span className={styles.hs__count}>
@@ -363,149 +355,162 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
           </div>
         )}
 
-        {/* Compact table: the key columns only, so it fits without a
-            horizontal scroll. Opening a row shows every other field,
-            grouped (Tool Integration, Context Management, Orchestration,
-            Timing, Other), then dimension_details and its recovery. */}
-        <div className={styles['hs__table-wrap']}>
-          <table className={`${styles.hs__table} ${styles['hs__table--rows']} ${styles['hs__table--compact']}`}>
-            <thead>
-              <tr>
-                <th />
-                {SUMMARY_FIELDS.map((f) => (
-                  <th key={f} className={f === 'task_name' ? '' : styles['hs__th-num']}>
-                    <Key k={f} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {trials.map((d, i) => {
-                const open = openRow === i;
-                const det = d?.dimension_details;
-                const detObj = isObj(det) ? det : null;
-                const rec = detObj?.recovery;
-                const recObj = isObj(rec) ? rec : null;
-                const detailFields = detObj ? fieldsOf([detObj], DETAIL_FIELDS, ['recovery']) : [];
-                const recoveryFields = recObj ? fieldsOf([recObj], RECOVERY_FIELDS, []) : [];
-                const otherFields = trialFields.filter(
-                  (f) => !SUMMARY_FIELDS.includes(f) && f !== 'trial_name' && !DETAIL_GROUPS.some((g) => g.fields.includes(f))
-                );
-                const toggle = () => setOpenRow(open ? null : i);
-                const tile = (f: string, v: unknown) => (
-                  <div key={f} className={styles['hs__trace-stat']}>
-                    <span>
-                      <Key k={f} />
-                    </span>
-                    <b>
-                      <Val k={f} v={v} />
-                    </b>
-                  </div>
-                );
-                return (
-                  <Fragment key={i}>
-                    <tr className={open ? styles['hs__row--open'] : ''} onClick={toggle}>
-                      <td className={styles.hs__toggle}>
-                        <button
-                          type="button"
-                          aria-expanded={open}
-                          aria-label={open ? 'Hide details' : 'Show details'}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggle();
-                          }}
-                        >
-                          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                        </button>
-                      </td>
-                      {SUMMARY_FIELDS.map((f) =>
-                        f === 'task_name' ? (
-                          <td key={f} className={styles['hs__task-cell']}>
-                            <b title="task_name">{raw(d?.task_name)}</b>
-                            <small title="trial_name">{raw(d?.trial_name)}</small>
-                          </td>
-                        ) : (
-                          <td key={f} className={isNum(d?.[f]) ? styles.hs__num : ''}>
-                            <Val k={f} v={d?.[f]} />
-                          </td>
-                        )
+        {/* Master-detail: a list of trials on the left (task, trial, reward,
+            tool_match), the selected trial on the right with its three
+            dimensions as sections, timing, any other fields, then
+            dimension_details and its recovery. No table, no horizontal scroll. */}
+        {trials.length === 0 ? (
+          <div className={styles.hs__state}>dimension_results: [] (no items for this run)</div>
+        ) : (
+          (() => {
+            const si = Math.min(openRow ?? 0, trials.length - 1);
+            const d = trials[si];
+            const det = d?.dimension_details;
+            const detObj = isObj(det) ? det : null;
+            const rec = detObj?.recovery;
+            const recObj = isObj(rec) ? rec : null;
+            const detailFields = detObj ? fieldsOf([detObj], DETAIL_FIELDS, ['recovery']) : [];
+            const recoveryFields = recObj ? fieldsOf([recObj], RECOVERY_FIELDS, []) : [];
+            const shown = new Set(['task_name', 'trial_name', 'reward', 'tool_match', 'started_at', 'finished_at', ...DIMENSIONS.flatMap((x) => [x.key, ...x.counters])]);
+            const otherFields = trialFields.filter((f) => !shown.has(f));
+            const tile = (f: string, v: unknown) => (
+              <div key={f} className={styles['hs__md-tile']}>
+                <Key k={f} />
+                <b>
+                  <Val k={f} v={v} />
+                </b>
+              </div>
+            );
+            return (
+              <div className={styles.hs__md}>
+                {/* left: trials */}
+                <nav className={styles['hs__md-list']} aria-label="Trials">
+                  {trials.map((t, i) => {
+                    const on = i === si;
+                    const tm = t?.tool_match;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        aria-current={on}
+                        className={`${styles['hs__md-item']} ${on ? styles['hs__md-item--on'] : ''}`}
+                        onClick={() => setOpenRow(i)}
+                      >
+                        <span className={styles['hs__md-item-main']}>
+                          <b title="task_name">{raw(t?.task_name)}</b>
+                          <small title="trial_name">{raw(t?.trial_name)}</small>
+                        </span>
+                        <span className={styles['hs__md-item-side']}>
+                          <span className={styles['hs__md-item-reward']} title="reward">
+                            {raw(t?.reward)}
+                          </span>
+                          {typeof tm === 'boolean' && (
+                            <span
+                              className={`${styles['hs__md-dot']} ${tm ? styles['hs__md-dot--on'] : ''}`}
+                              title={`tool_match: ${String(tm)}`}
+                            />
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                {/* right: selected trial */}
+                <article className={styles['hs__md-panel']}>
+                  <header className={styles['hs__md-head']}>
+                    <div style={{ minWidth: 0 }}>
+                      <p className={styles['hs__md-eyebrow']}>
+                        Trial {si + 1} of {trials.length}
+                      </p>
+                      <h4 className={styles['hs__md-title']} title="task_name">
+                        {raw(d?.task_name)}
+                      </h4>
+                      <p className={styles['hs__md-sub']} title="trial_name">
+                        {raw(d?.trial_name)}
+                      </p>
+                    </div>
+                    <div className={styles['hs__md-reward']}>
+                      <Key k="reward" />
+                      <b>{raw(d?.reward)}</b>
+                      {unit(d?.reward) !== null && (
+                        <span className={styles['hs__val-bar']}>
+                          <i style={{ width: `${(unit(d?.reward) as number) * 100}%` }} />
+                        </span>
                       )}
-                    </tr>
-                    {open && (
-                      <tr className={styles['hs__row--trace']}>
-                        <td colSpan={SUMMARY_FIELDS.length + 1}>
-                          <div className={styles.hs__trace}>
-                            <div className={styles['hs__trace-groups']}>
-                              {DETAIL_GROUPS.map((g) => {
-                                const fs = g.fields.filter((f) => trialFields.includes(f));
-                                if (fs.length === 0) return null;
-                                return (
-                                  <section key={g.title} className={styles['hs__trace-group']}>
-                                    <p className={styles['hs__trace-group-title']}>{g.title}</p>
-                                    <div className={styles['hs__trace-stats']}>{fs.map((f) => tile(f, d?.[f]))}</div>
-                                  </section>
-                                );
-                              })}
-                              {otherFields.length > 0 && (
-                                <section className={styles['hs__trace-group']}>
-                                  <p className={styles['hs__trace-group-title']}>Other</p>
-                                  <div className={styles['hs__trace-stats']}>{otherFields.map((f) => tile(f, d?.[f]))}</div>
-                                </section>
-                              )}
+                    </div>
+                  </header>
+
+                  <div className={styles['hs__md-meta']}>
+                    <span>
+                      <Key k="tool_match" /> <Val k="tool_match" v={d?.tool_match} />
+                    </span>
+                    <span>
+                      <Key k="started_at" /> <b title={tip('started_at', d?.started_at)}>{show('started_at', d?.started_at)}</b>
+                    </span>
+                    <span>
+                      <Key k="finished_at" /> <b title={tip('finished_at', d?.finished_at)}>{show('finished_at', d?.finished_at)}</b>
+                    </span>
+                  </div>
+
+                  <div className={styles['hs__md-dims']}>
+                    {DIMENSIONS.map((x) => (
+                      <section key={x.key} className={styles['hs__md-dim']}>
+                        <p className={styles['hs__md-dim-title']}>{x.title}</p>
+                        <div className={styles['hs__md-dim-score']}>
+                          <b title={x.key}>{raw(d?.[x.key])}</b>
+                          <Key k={x.key} />
+                        </div>
+                        {unit(d?.[x.key]) !== null && (
+                          <span className={styles['hs__md-bar']}>
+                            <i style={{ width: `${(unit(d?.[x.key]) as number) * 100}%` }} />
+                          </span>
+                        )}
+                        <dl className={styles['hs__md-dim-list']}>
+                          {x.counters.map((c) => (
+                            <div key={c}>
+                              <dt>
+                                <Key k={c} />
+                              </dt>
+                              <dd>
+                                <Val k={c} v={d?.[c]} />
+                              </dd>
                             </div>
-                            <div className={styles['hs__trace-head']}>
-                              <span>
-                                <span className={styles['hs__trace-title']} title="dimension_details">Dimension Details</span>
-                                {detObj ? '' : `: ${raw(det)}`}
-                              </span>
-                            </div>
-                            {detObj && (
-                              <div className={styles['hs__trace-stats']}>{detailFields.map((f) => tile(f, detObj?.[f]))}</div>
-                            )}
-                            {detObj && (
-                              <>
-                                <div className={styles['hs__trace-head']}>
-                                  <span>
-                                    <span className={styles['hs__trace-title']} title="dimension_details.recovery">Recovery</span>
-                                    {recObj ? '' : `: ${raw(rec)}`}
-                                  </span>
-                                </div>
-                                {recObj && (
-                                  <div className={styles['hs__trace-stats']}>{recoveryFields.map((f) => tile(f, recObj?.[f]))}</div>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-              {trials.length === 0 && (
-                <tr>
-                  <td colSpan={SUMMARY_FIELDS.length + 1} className={styles.hs__none}>
-                    dimension_results: [] (no items for this run)
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                          ))}
+                        </dl>
+                      </section>
+                    ))}
+                  </div>
+
+                  {otherFields.length > 0 && (
+                    <div className={styles['hs__md-block']}>
+                      <p className={styles['hs__md-block-title']}>Other</p>
+                      <div className={styles['hs__md-tiles']}>{otherFields.map((f) => tile(f, d?.[f]))}</div>
+                    </div>
+                  )}
+                  <div className={styles['hs__md-block']}>
+                    <p className={styles['hs__md-block-title']} title="dimension_details">
+                      Dimension Details{detObj ? '' : `: ${raw(det)}`}
+                    </p>
+                    {detObj && <div className={styles['hs__md-tiles']}>{detailFields.map((f) => tile(f, detObj?.[f]))}</div>}
+                  </div>
+                  {detObj && (
+                    <div className={styles['hs__md-block']}>
+                      <p className={styles['hs__md-block-title']} title="dimension_details.recovery">
+                        Recovery{recObj ? '' : `: ${raw(rec)}`}
+                      </p>
+                      {recObj && <div className={styles['hs__md-tiles']}>{recoveryFields.map((f) => tile(f, recObj?.[f]))}</div>}
+                    </div>
+                  )}
+                </article>
+              </div>
+            );
+          })()
+        )}
       </section>
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -1042,61 +1047,141 @@ $display: $font-display;
     &--on { background: $card; color: $ink; box-shadow: 0 1px 3px rgba($ink, 0.12); }
   }
 
-  // Dimension Results: compact table (no horizontal scroll) + grouped details
-  &__table--compact { table-layout: fixed; }
-  &__table--compact th:first-child { width: 44px; }
-  &__table--compact th:nth-child(2) { width: 30%; }
-  &__table--compact th, &__table--compact td { white-space: normal; }
-  th.hs__th-num { text-align: right; }
-  &__table--compact th .hs__key { white-space: normal; }
-  &__table--compact th { vertical-align: bottom; line-height: 1.3; }
-  &__task-cell b { display: block; font-family: $display; font-weight: 650; color: $ink; overflow-wrap: anywhere; }
-  &__task-cell small { display: block; margin-top: 2px; font-family: $mono; font-size: 0.8462em; color: $ink-3; overflow-wrap: anywhere; }
-  &__table--compact td.hs__num .hs__val { align-items: flex-end; }
-
-  &__trace-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-  &__trace-group {
+  // Dimension Results: master-detail (trial list + selected trial panel)
+  &__md {
+    display: grid;
+    grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  &__md-list {
+    position: sticky;
+    top: 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 12px;
+    gap: 4px;
+    max-height: 620px;
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid $line;
+    border-radius: 14px;
+    background: $paper;
+  }
+  &__md-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 10px 9px 12px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+    &:hover { background: $card; border-color: $line-2; }
+    &--on, &--on:hover { background: $card; border-color: $line; box-shadow: inset 3px 0 0 $signal, 0 1px 2px rgba($ink, 0.06); }
+  }
+  &__md-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  &__md-item-main b { font-family: $display; font-weight: 650; color: $ink; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__md-item-main small { font-family: $mono; font-size: 0.8077em; color: $ink-3; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__md-item--on &__md-item-main b { color: $signal; }
+  &__md-item-side { flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; }
+  &__md-item-reward { font-family: $mono; font-size: 0.9231em; font-weight: 700; color: $ink; }
+  &__md-dot { width: 7px; height: 7px; border-radius: 50%; background: $ink-3; &--on { background: $signal; } }
+
+  &__md-panel {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px 22px;
+    border: 1px solid $line;
+    border-radius: 14px;
+    background: $card;
+    box-shadow: 0 1px 2px rgba($ink, 0.04), 0 10px 24px -22px rgba($ink, 0.4);
+  }
+  &__md-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid $line-2; }
+  &__md-eyebrow { font-size: 0.7692em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: $ink-3; }
+  &__md-title { margin: 2px 0 0; font-family: $display; font-size: 1.3846em; font-weight: 750; letter-spacing: -0.01em; color: $ink; overflow-wrap: anywhere; }
+  &__md-sub { margin-top: 2px; font-family: $mono; font-size: 0.8846em; color: $ink-2; overflow-wrap: anywhere; }
+  &__md-reward {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    min-width: 110px;
+    b { font-family: $display; font-size: 1.8462em; font-weight: 750; line-height: 1; color: $ink; }
+    .hs__key { font-size: 0.8462em; color: $ink-2; }
+    .hs__val-bar { width: 110px; }
+  }
+  &__md-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    font-size: 0.9231em;
+    color: $ink-2;
+    > span { display: inline-flex; align-items: center; gap: 8px; }
+    .hs__key { color: $ink-2; font-weight: 600; }
+    b { font-weight: 600; color: $ink; }
+  }
+
+  &__md-dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  &__md-dim {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
     border: 1px solid $line;
     border-radius: 12px;
     background: $card;
   }
-  &__trace-group-title {
-    font-size: 0.7692em;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: $ink-3;
+  &__md-dim-title { font-size: 0.7692em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: $ink-3; }
+  &__md-dim-score { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  &__md-dim-score b { font-family: $display; font-size: 1.6154em; font-weight: 750; line-height: 1; color: $ink; }
+  &__md-dim-score .hs__key { font-size: 0.8462em; font-weight: 500; color: $ink-3; }
+  &__md-bar {
+    display: block;
+    height: 4px;
+    border-radius: 999px;
+    background: $line-2;
+    overflow: hidden;
+    i { display: block; height: 100%; border-radius: inherit; background: $signal; }
   }
-  &__trace-group &__trace-stats { grid-template-columns: 1fr; gap: 6px; }
-  &__trace-group &__trace-stat {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 7px 10px;
-    border-color: $line-2;
+  &__md-dim-list {
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px dashed $line;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    dt { min-width: 0; .hs__key { white-space: normal; font-weight: 500; color: $ink-2; } }
+    dd { margin: 0; font-family: $mono; font-weight: 700; color: $ink; }
+  }
+
+  &__md-block { display: flex; flex-direction: column; gap: 8px; }
+  &__md-block-title { font-size: 0.9231em; font-weight: 700; color: $ink; }
+  &__md-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  &__md-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 9px 12px;
+    border: 1px solid $line-2;
+    border-radius: 10px;
     background: $paper;
-    flex-wrap: wrap;
-    row-gap: 2px;
-    > span { flex: 1 0 auto; }
-    > b {
-      flex: 0 1 auto;
-      margin-left: auto;
-      min-width: 0;
-      font-size: 0.9615em;
-      white-space: normal;
-      overflow: visible;
-      text-align: right;
-      overflow-wrap: anywhere;
-    }
+    .hs__key { font-size: 0.8462em; font-weight: 500; color: $ink-2; white-space: normal; }
+    b { font-family: $mono; font-weight: 700; color: $ink; overflow-wrap: anywhere; }
   }
-  &__trace-group &__trace-stat .hs__key { white-space: normal; }
-  &__trace-stat .hs__val { min-width: 0; }
-  &__trace-group &__trace-stat .hs__val { align-items: flex-end; }
+
+  @media (max-width: 900px) {
+    &__md { grid-template-columns: 1fr; }
+    &__md-list { position: static; max-height: 260px; }
+  }
 }
 // runs table: values read left to right next to their labels
 .hs__table--runs td.hs__num { text-align: left; }
