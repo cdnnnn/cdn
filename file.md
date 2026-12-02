@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Cpu, ListChecks, Loader2, Rows3 } from 'lucide-react';
 import { harnessResultsApi } from '../../api/endpoints/harnessResults';
 import type { HarborRunsResponse } from '../../api/endpoints/harnessResults';
 import { formatDate, isDateField } from '../../utils/formatDate';
@@ -114,6 +114,70 @@ const Key = ({ k }: { k: string }) => (
   </span>
 );
 
+// ---- presentation helpers (layout only; values are never changed) --------
+// Runs table: fields grouped into labelled bands. Unknown fields go to Other.
+const RUN_GROUPS: { title: string; fields: string[] }[] = [
+  { title: 'Run', fields: ['id', 'model_id', 'agent_name', 'job_name'] },
+  { title: 'Dataset', fields: ['dataset_source', 'registry_dataset'] },
+  { title: 'Trials', fields: ['n_total_trials', 'n_completed_trials', 'n_errored_trials'] },
+  { title: 'Scores', fields: ['mean_reward', 'pass_rate'] },
+  { title: 'Timing', fields: ['created_at'] },
+];
+// Dimension Results table: a band of column groups above the field headers.
+const TRIAL_GROUP: Record<string, string> = {
+  trial_name: 'Trial',
+  task_name: 'Trial',
+  reward: 'Trial',
+  tool_integration_score: 'Tool Integration',
+  tool_call_count: 'Tool Integration',
+  tool_error_count: 'Tool Integration',
+  context_management_score: 'Context Management',
+  context_truncation_events: 'Context Management',
+  max_context_tokens: 'Context Management',
+  orchestration_score: 'Orchestration',
+  orchestration_steps: 'Orchestration',
+  orchestration_replans: 'Orchestration',
+  started_at: 'Timing',
+  finished_at: 'Timing',
+  tool_match: 'Match',
+};
+// Contiguous runs of the same group, for colSpan.
+const bands = (fields: string[]) =>
+  fields.reduce<{ title: string; span: number }[]>((acc, f) => {
+    const t = TRIAL_GROUP[f] ?? 'Other';
+    const last = acc[acc.length - 1];
+    if (last && last.title === t) last.span += 1;
+    else acc.push({ title: t, span: 1 });
+    return acc;
+  }, []);
+// A group starts at this column (draws a divider on its left).
+const startsGroup = (fields: string[], i: number) =>
+  i > 0 && (TRIAL_GROUP[fields[i]] ?? 'Other') !== (TRIAL_GROUP[fields[i - 1]] ?? 'Other');
+// Fields shown with a thin bar: score-like values between 0 and 1, drawn at
+// exactly that width.
+const BAR_FIELDS = new Set(['mean_reward', 'pass_rate', 'reward', 'tool_integration_score', 'context_management_score', 'orchestration_score']);
+const unit = (v: unknown): number | null => (typeof v === 'number' && v >= 0 && v <= 1 ? v : null);
+const isNum = (v: unknown) => typeof v === 'number';
+
+// One value cell's content: the exact value, a bar for 0–1 scores, and a
+// small pill for booleans (true / false as received).
+const Val = ({ k, v }: { k: string; v: unknown }) => {
+  if (typeof v === 'boolean') {
+    return <span className={`${styles.hs__bool} ${v ? styles['hs__bool--on'] : ''}`}>{String(v)}</span>;
+  }
+  const u = BAR_FIELDS.has(k) ? unit(v) : null;
+  return (
+    <span className={styles.hs__val} title={tip(k, v)}>
+      <span>{show(k, v)}</span>
+      {u !== null && (
+        <span className={styles['hs__val-bar']}>
+          <i style={{ width: `${u * 100}%` }} />
+        </span>
+      )}
+    </span>
+  );
+};
+
 interface Props {
   evaluationId: string;
   // Kept for History.tsx's call signature; values are shown as received.
@@ -192,44 +256,81 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
       {/* ---------- 1. runs ---------- */}
       <section className={styles.hs__sec}>
         <div className={styles['hs__sec-head']}>
-          <h3>Runs</h3>
-          <span>
+          <div className={styles['hs__sec-title']}>
+            <span className={styles['hs__sec-icon']}>
+              <ListChecks size={15} />
+            </span>
+            <div>
+              <h3>Runs</h3>
+              <p>Every field of each run, grouped. Hover a label for its API key.</p>
+            </div>
+          </div>
+          <span className={styles.hs__count}>
             {runs.length} run{runs.length === 1 ? '' : 's'}
           </span>
         </div>
         <div className={styles['hs__table-wrap']}>
-          <table className={styles.hs__table}>
+          <table className={`${styles.hs__table} ${styles['hs__table--runs']}`}>
             <thead>
               <tr>
-                <th>Field</th>
-                {runs.map((_, i) => (
-                  <th key={i}>{runLabel(i)}</th>
+                <th className={styles['hs__field-col']}>Field</th>
+                {runs.map((r, i) => (
+                  <th key={i} className={i === Math.min(runIndex, runs.length - 1) ? styles['hs__col--on'] : ''}>
+                    <span className={styles.hs__runhead}>
+                      <span className={styles['hs__runhead-icon']}>
+                        <Cpu size={13} />
+                      </span>
+                      <span className={styles['hs__runhead-id']}>
+                        <b>{runLabel(i)}</b>
+                        <small>{raw(r?.agent_name)}</small>
+                      </span>
+                    </span>
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {runFields.map((f) => (
-                <tr key={f}>
-                  <td>
-                    <Key k={f} />
-                  </td>
-                  {runs.map((r, i) => (
-                    <td key={i} title={tip(f, r?.[f])}>
-                      {show(f, r?.[f])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-              <tr>
-                <td>
-                  <Key k="dimension_results" />
-                </td>
-                {runs.map((r, i) => (
-                  <td key={i}>
-                    {(r?.dimension_results ?? []).length} item{(r?.dimension_results ?? []).length === 1 ? '' : 's'}
-                  </td>
+              {[
+                ...RUN_GROUPS.map((g) => ({ title: g.title, fields: g.fields.filter((f) => runFields.includes(f)) })),
+                { title: 'Other', fields: runFields.filter((f) => !RUN_GROUPS.some((g) => g.fields.includes(f))) },
+              ]
+                .filter((g) => g.fields.length > 0 || g.title === 'Other')
+                .map((g) => (
+                  <Fragment key={g.title}>
+                    <tr className={styles['hs__band-row']}>
+                      <td colSpan={runs.length + 1}>{g.title}</td>
+                    </tr>
+                    {g.fields.map((f) => (
+                      <tr key={f}>
+                        <td className={styles['hs__field-col']}>
+                          <Key k={f} />
+                        </td>
+                        {runs.map((r, i) => (
+                          <td
+                            key={i}
+                            className={`${isNum(r?.[f]) ? styles.hs__num : ''} ${
+                              i === Math.min(runIndex, runs.length - 1) ? styles['hs__col--on'] : ''
+                            }`}
+                          >
+                            <Val k={f} v={r?.[f]} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    {g.title === 'Other' && (
+                      <tr>
+                        <td className={styles['hs__field-col']}>
+                          <Key k="dimension_results" />
+                        </td>
+                        {runs.map((r, i) => (
+                          <td key={i} className={i === Math.min(runIndex, runs.length - 1) ? styles['hs__col--on'] : ''}>
+                            {(r?.dimension_results ?? []).length} item{(r?.dimension_results ?? []).length === 1 ? '' : 's'}
+                          </td>
+                        ))}
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
-              </tr>
             </tbody>
           </table>
         </div>
@@ -238,20 +339,29 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
       {/* ---------- 2. dimension_results ---------- */}
       <section className={styles.hs__sec}>
         <div className={styles['hs__sec-head']}>
-          <h3>Dimension Results</h3>
-          <span>
-            {runLabel(Math.min(runIndex, runs.length - 1))} · {trials.length} item{trials.length === 1 ? '' : 's'}. Open a row
-            for its details.
+          <div className={styles['hs__sec-title']}>
+            <span className={styles['hs__sec-icon']}>
+              <Rows3 size={15} />
+            </span>
+            <div>
+              <h3>Dimension Results</h3>
+              <p>One row per trial of the selected run. Open a row for its details.</p>
+            </div>
+          </div>
+          <span className={styles.hs__count}>
+            {trials.length} item{trials.length === 1 ? '' : 's'}
           </span>
         </div>
 
         {runs.length > 1 && (
-          <div className={styles.hs__filters}>
+          <div className={styles.hs__seg} role="tablist" aria-label="Run">
             {runs.map((_, i) => (
               <button
                 key={i}
                 type="button"
-                className={`${styles.hs__chip} ${runIndex === i ? styles['hs__chip--on'] : ''}`}
+                role="tab"
+                aria-selected={runIndex === i}
+                className={`${styles['hs__seg-btn']} ${runIndex === i ? styles['hs__seg-btn--on'] : ''}`}
                 onClick={() => {
                   setRunIndex(i);
                   setOpenRow(null);
@@ -266,10 +376,18 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
         <div className={styles['hs__table-wrap']}>
           <table className={`${styles.hs__table} ${styles['hs__table--rows']}`}>
             <thead>
+              <tr className={styles['hs__bands']}>
+                <th />
+                {bands(trialFields).map((b, i) => (
+                  <th key={i} colSpan={b.span} className={i > 0 ? styles['hs__group-start'] : ''}>
+                    {b.title}
+                  </th>
+                ))}
+              </tr>
               <tr>
                 <th />
-                {trialFields.map((f) => (
-                  <th key={f}>
+                {trialFields.map((f, i) => (
+                  <th key={f} className={startsGroup(trialFields, i) ? styles['hs__group-start'] : ''}>
                     <Key k={f} />
                   </th>
                 ))}
@@ -301,9 +419,14 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         </button>
                       </td>
-                      {trialFields.map((f) => (
-                        <td key={f} title={tip(f, d?.[f])}>
-                          {show(f, d?.[f])}
+                      {trialFields.map((f, fi) => (
+                        <td
+                          key={f}
+                          className={`${isNum(d?.[f]) ? styles.hs__num : ''} ${
+                            startsGroup(trialFields, fi) ? styles['hs__group-start'] : ''
+                          }`}
+                        >
+                          <Val k={f} v={d?.[f]} />
                         </td>
                       ))}
                     </tr>
@@ -372,6 +495,13 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
     </div>
   );
 }
+
+
+
+
+
+
+
 
 
 
@@ -811,3 +941,124 @@ $display: $font-display;
   &__trace-stat > span &__key { font-weight: 600; color: $ink-2; }
   &__trace-stat { background: $card; }
 }
+
+// ---- Runs / Dimension Results presentation (neutral, one accent) ----------
+.hs {
+  // section header: icon tile + title + one-line hint, count on the right
+  &__sec-head { align-items: center; }
+  &__sec-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  &__sec-title p { margin-top: 2px; font-size: 0.9231em; color: $ink-2; }
+  &__sec-icon {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 1px solid $line;
+    border-radius: 10px;
+    background: $card;
+    color: $signal;
+    box-shadow: 0 1px 2px rgba($ink, 0.05);
+  }
+  &__count {
+    padding: 3px 10px;
+    border: 1px solid $line;
+    border-radius: 999px;
+    background: $paper;
+    font-family: $mono;
+    font-size: 0.8462em !important;
+    color: $ink-2;
+  }
+
+  // tables: softer frame and header
+  &__table-wrap { border-radius: 14px; box-shadow: 0 1px 2px rgba($ink, 0.04), 0 10px 24px -22px rgba($ink, 0.4); background: $card; }
+  &__table th { background: $card; }
+  &__table thead tr:last-child th { border-bottom: 1px solid $line; }
+
+  // runs table: run header cards, grouped bands, selected run column
+  &__table--runs { table-layout: auto; }
+  &__field-col { width: 220px; }
+  &__table--runs td.hs__field-col { background: $paper; border-right: 1px solid $line-2; }
+  &__runhead { display: inline-flex; align-items: center; gap: 9px; }
+  &__runhead-icon {
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 1px solid $line;
+    border-radius: 8px;
+    background: $paper;
+    color: $ink-2;
+  }
+  &__runhead-id { display: flex; flex-direction: column; text-align: left; }
+  &__runhead-id b { font-family: $display; font-size: 1.0769em; font-weight: 700; color: $ink; }
+  &__runhead-id small { font-size: 0.8462em; font-weight: 500; color: $ink-3; }
+  th.hs__col--on .hs__runhead-icon { border-color: rgba($signal, 0.35); background: $wash; color: $signal; }
+  th.hs__col--on { box-shadow: inset 0 -2px 0 $signal; }
+  td.hs__col--on { background: rgba($signal, 0.025); }
+  &__band-row td {
+    padding: 7px 14px !important;
+    background: $paper;
+    border-bottom: 1px solid $line-2;
+    font-size: 0.7692em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: $ink-3;
+  }
+
+  // value cell: exact value, optional 0–1 bar underneath
+  &__val { display: inline-flex; flex-direction: column; gap: 5px; min-width: 64px; }
+  &__val-bar {
+    display: block;
+    width: 100%;
+    min-width: 64px;
+    height: 3px;
+    border-radius: 999px;
+    background: $line-2;
+    overflow: hidden;
+    i { display: block; height: 100%; border-radius: inherit; background: $signal; }
+  }
+  td.hs__num { font-family: $mono; font-size: 0.9615em; }
+  &__bool {
+    display: inline-block;
+    padding: 1px 9px;
+    border: 1px solid $line;
+    border-radius: 999px;
+    font-family: $mono;
+    font-size: 0.8846em;
+    color: $ink-2;
+    background: $card;
+    &--on { border-color: rgba($signal, 0.35); color: $signal; }
+  }
+
+  // run switcher (segmented)
+  &__seg { display: inline-flex; flex-wrap: wrap; gap: 3px; align-self: flex-start; padding: 3px; border-radius: 10px; background: $line-2; }
+  &__seg-btn {
+    padding: 6px 14px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font: inherit;
+    font-weight: 650;
+    color: $ink-2;
+    cursor: pointer;
+    &:hover { color: $ink; }
+    &--on { background: $card; color: $ink; box-shadow: 0 1px 3px rgba($ink, 0.12); }
+  }
+
+  // trials table: column-group band and dividers between groups
+  &__bands th {
+    padding: 8px 14px 6px !important;
+    background: $paper !important;
+    border-bottom: 1px solid $line-2 !important;
+    font-size: 0.7692em !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: $ink-3 !important;
+  }
+  th.hs__group-start, td.hs__group-start { border-left: 1px solid $line-2; }
+}
+// runs table: values read left to right next to their labels
+.hs__table--runs td.hs__num { text-align: left; }
