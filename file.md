@@ -451,43 +451,19 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                     {['tool_match', 'started_at', 'finished_at'].map((f) => tile(f, d?.[f]))}
                   </div>
 
-                  <div className={styles['hs__md-dims']}>
-                    {DIMENSIONS.map((x) => (
-                      <section key={x.key} className={styles['hs__md-dim']}>
-                        <div className={styles['hs__md-dim-head']}>
-                          <span className={styles['hs__md-icon']} aria-hidden>
-                            {(() => {
-                              const Icon = DIM_ICONS[x.key] ?? Activity;
-                              return <Icon size={15} strokeWidth={2} />;
-                            })()}
-                          </span>
-                          <p className={styles['hs__md-dim-title']} title={x.key}>
-                            {x.title}
-                          </p>
-                        </div>
-                        <b className={styles['hs__md-dim-score']} title={x.key}>
-                          {raw(d?.[x.key])}
-                        </b>
-                        {unit(d?.[x.key]) !== null && (
-                          <span className={styles['hs__md-bar']}>
-                            <i style={{ width: `${(unit(d?.[x.key]) as number) * 100}%` }} />
-                          </span>
-                        )}
-                        <dl className={styles['hs__md-dim-list']}>
-                          {x.counters.map((c) => (
-                            <div key={c}>
-                              <dt>
-                                <Key k={c} />
-                              </dt>
-                              <dd>
-                                <Val k={c} v={d?.[c]} />
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </section>
-                    ))}
-                  </div>
+                  {/* one row of cards per dimension: its score, then its two counters */}
+                  {DIMENSIONS.map((x) => {
+                    const Icon = DIM_ICONS[x.key] ?? Activity;
+                    return (
+                      <div key={x.key} className={styles['hs__md-block']}>
+                        <p className={styles['hs__md-block-title']} title={x.key}>
+                          <Icon size={13} strokeWidth={2.2} aria-hidden />
+                          {x.title}
+                        </p>
+                        <div className={styles['hs__md-tiles']}>{[x.key, ...x.counters].map((f) => tile(f, d?.[f]))}</div>
+                      </div>
+                    );
+                  })}
 
                   {otherFields.length > 0 && (
                     <div className={styles['hs__md-block']}>
@@ -520,12 +496,6 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
     </div>
   );
 }
-
-
-
-
-
-
 
 
 
@@ -1115,8 +1085,8 @@ $display: $font-display;
   //   section label  0.7692em / 700 / uppercase / ink-3
   //   field label    0.8462em / 500 / ink-2
   //   value          0.9615em / 650 / ink (tabular figures)
-  //   big figure     1.6154em / 750 / ink (reward, dimension scores)
-  // Cards (dimensions, timing, details, recovery) share border, radius,
+  //   big figure     reward only
+  // Every card (timing, the three dimensions, details, recovery) shares border, radius,
   // padding and a 3-column grid, so their edges line up.
   &__md-panel {
     min-width: 0;
@@ -1132,7 +1102,6 @@ $display: $font-display;
   }
   &__md-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid $line-2; }
   &__md-eyebrow,
-  &__md-dim-title,
   &__md-block-title { margin: 0; font-family: $sans; font-size: 0.7692em; font-weight: 700; line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; color: $ink-3; }
   &__md-title { margin: 4px 0 0; font-family: $display; font-size: 1.3846em; font-weight: 750; line-height: 1.25; letter-spacing: -0.01em; color: $ink; overflow-wrap: anywhere; }
   &__md-sub { margin-top: 3px; font-family: $mono; font-size: 0.8462em; line-height: 1.4; color: $ink-2; overflow-wrap: anywhere; }
@@ -1148,12 +1117,10 @@ $display: $font-display;
   }
 
   // shared 3-column grid for every group of cards
-  &__md-dims,
   &__md-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   &__md-block { display: flex; flex-direction: column; gap: 10px; }
 
   // shared card
-  &__md-dim,
   &__md-tile {
     min-width: 0;
     display: flex;
@@ -1163,34 +1130,11 @@ $display: $font-display;
     border-radius: 12px;
     background: $card;
   }
-  &__md-dim { gap: 10px; }
   &__md-tile {
     gap: 6px;
     min-height: 72px;
     .hs__val { min-width: 0; }
     b { font-family: $sans; font-size: 0.9615em; font-weight: 650; line-height: 1.3; color: $ink; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  }
-  &__md-dim-score { font-family: $display; font-size: 1.6154em; font-weight: 750; line-height: 1; color: $ink; font-variant-numeric: tabular-nums; }
-  &__md-bar {
-    display: block;
-    height: 4px;
-    border-radius: 999px;
-    background: $line-2;
-    overflow: hidden;
-    i { display: block; height: 100%; border-radius: inherit; background: $signal; }
-  }
-  &__md-dim-list {
-    margin: auto 0 0;
-    padding-top: 10px;
-    border-top: 1px solid $line-2;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 20px; }
-    dt { min-width: 0; }
-    dd { margin: 0; flex-shrink: 0; font-family: $sans; font-size: 0.9615em; font-weight: 650; color: $ink; font-variant-numeric: tabular-nums;
-      .hs__val { min-width: 0; align-items: flex-end; text-align: right; }
-    }
   }
 
   @media (max-width: 900px) {
@@ -1198,10 +1142,10 @@ $display: $font-display;
     &__md-list { position: static; max-height: 260px; }
   }
   @media (max-width: 1100px) {
-    &__md-dims, &__md-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    &__md-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 640px) {
-    &__md-dims, &__md-tiles { grid-template-columns: 1fr; }
+    &__md-tiles { grid-template-columns: 1fr; }
   }
 }
 // ---- Dimension Results polish (depth, icons, reward hero, hover) --------
@@ -1241,7 +1185,6 @@ $display: $font-display;
   }
 
   // cards: lift slightly on hover
-  &__md-dim,
   &__md-tile {
     box-shadow: 0 1px 2px rgba($ink, 0.03);
     transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
@@ -1252,31 +1195,6 @@ $display: $font-display;
     }
   }
   &__md-tile { background: linear-gradient(180deg, $card 0%, $paper 100%); }
-
-  // dimension card head: icon tile + title
-  &__md-dim { gap: 12px; padding: 16px 18px; }
-  &__md-dim-head { display: flex; align-items: center; gap: 10px; }
-  &__md-icon {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-    background: $wash;
-    color: $signal;
-    box-shadow: inset 0 0 0 1px rgba($signal, 0.12);
-  }
-  &__md-dim-score { font-size: 1.8462em; letter-spacing: -0.02em; }
-  &__md-bar { height: 5px; }
-  &__md-dim-list > div {
-    margin: 0 -8px;
-    padding: 3px 8px;
-    border-radius: 6px;
-    transition: background 0.12s ease;
-    &:hover { background: $paper; }
-  }
 
   // block titles with a small icon and a hairline rule
   &__md-block-title {
@@ -1295,7 +1213,7 @@ $display: $font-display;
   &__md-item--on &__md-item-reward { background: $wash; color: $signal; }
 
   @media (prefers-reduced-motion: reduce) {
-    &__md-dim, &__md-tile { transition: none; &:hover { transform: none; } }
+    &__md-tile { transition: none; &:hover { transform: none; } }
   }
 }
 // runs table: values read left to right next to their labels
