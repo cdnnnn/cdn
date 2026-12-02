@@ -2351,34 +2351,52 @@ export default function NewEvaluation() {
     ...(draft.type === 'rag' ? filteredModels : tableModels).map((m) => m.id),
     ...availableModels.map((m) => m.id),
   ];
-  // ---- Name step: quick-add tokens ----------------------------------------
-  // One-click tags for the run name: the purpose of the run (baseline,
-  // regression, A/B test, pre-release, production), a version, this quarter
-  // and today's date. Clicking a token that's already in the name takes it
-  // back out.
+  // ---- Name step: quick add (single choice) ------------------------------
+  // Date-based tags computed from today's date, so they are always current:
+  // today ("Dec 2"), the ISO week ("Week 49"), the month ("Dec 2026"), the
+  // quarter ("Q4"), quarter and year ("Q4 2026") and the half ("H2 2026").
+  // Only one can be on the name at a time: it is kept at the end of the
+  // name, picking another replaces it, and picking the active one removes it.
   const nameTokens = (() => {
     const now = new Date();
+    const year = now.getFullYear();
+    const month = now.toLocaleDateString('en-US', { month: 'short' });
+    const quarter = Math.floor(now.getMonth() / 3) + 1;
+    // ISO-8601 week number (weeks start on Monday; week 1 holds the first Thursday).
+    const d = new Date(Date.UTC(year, now.getMonth(), now.getDate()));
+    const dayNum = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+    const isoWeek = Math.ceil(((d.getTime() - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
     return [
-      'Baseline',
-      'Regression',
-      'A/B Test',
-      'Pre-Release',
-      'Production',
-      'v1',
-      `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`,
-      now.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
+      { label: 'Today', value: now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) },
+      { label: 'Week', value: `Week ${isoWeek}` },
+      { label: 'Month', value: `${month} ${year}` },
+      { label: 'Quarter', value: `Q${quarter}` },
+      { label: 'Quarter + year', value: `Q${quarter} ${year}` },
+      { label: 'Half', value: `H${quarter <= 2 ? 1 : 2} ${year}` },
     ];
   })();
   const typeKind = draft.type === 'model' ? 'LLM' : draft.type === 'agent' ? 'Agent' : draft.type === 'rag' ? 'RAG' : null;
   const orderedPresets = typeKind
     ? [...SUGGESTED_NAMES.filter((p) => p.kind === typeKind), ...SUGGESTED_NAMES.filter((p) => p.kind !== typeKind)]
     : SUGGESTED_NAMES;
+  // The quick-add tag currently at the end of the name, if any (longest
+  // match first, so "Q4 2026" wins over "Q4").
+  const activeNameToken = (() => {
+    const lower = draft.name.trim().toLowerCase();
+    return (
+      [...nameTokens]
+        .sort((x, y) => y.value.length - x.value.length)
+        .find((t) => {
+          const v = t.value.toLowerCase();
+          return lower === v || lower.endsWith(` ${v}`);
+        })?.value ?? null
+    );
+  })();
   const toggleNameToken = (token: string) => {
-    const at = draft.name.toLowerCase().indexOf(token.toLowerCase());
-    const next =
-      at === -1
-        ? `${draft.name.trim()} ${token}`.trim()
-        : `${draft.name.slice(0, at)}${draft.name.slice(at + token.length)}`.replace(/\s{2,}/g, ' ').trim();
+    const trimmed = draft.name.trim();
+    const base = activeNameToken ? trimmed.slice(0, trimmed.length - activeNameToken.length).trim() : trimmed;
+    const next = activeNameToken === token ? base : `${base} ${token}`.trim();
     dispatch(setDraft({ name: next }));
   };
 
@@ -3040,24 +3058,24 @@ export default function NewEvaluation() {
                               </span>
                               <div>
                                 <p className={styles['ev__hm-title']}>Quick add</p>
-                                <p className={styles['ev__hm-sub']}>Tag the name with its purpose, version or date. Click again to remove it.</p>
+                                <p className={styles['ev__hm-sub']}>Add one date tag, always current. Pick another to swap it, or click it again to remove it.</p>
                               </div>
                             </div>
-                            <div className={styles['ev__hm-pills']}>
+                            <div className={styles['ev__hm-pills']} role="radiogroup" aria-label="Quick add a date tag">
                               {nameTokens.map((t) => {
-                                const on = draft.name.toLowerCase().includes(t.toLowerCase());
+                                const on = activeNameToken === t.value;
                                 return (
                                   <button
-                                    key={t}
+                                    key={t.label}
                                     type="button"
+                                    role="radio"
+                                    aria-checked={on}
                                     className={`${styles['ev__hm-pill']} ${on ? styles['ev__hm-pill--on'] : ''}`}
-                                    aria-pressed={on}
-                                    onClick={() => toggleNameToken(t)}
+                                    onClick={() => toggleNameToken(t.value)}
                                   >
-                                    <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
-                                      {on ? <Check size={11} strokeWidth={3} /> : <Plus size={11} strokeWidth={3} />}
-                                    </span>
-                                    <span className={styles['ev__hm-pill-name']}>{t}</span>
+                                    <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
+                                    <span className={styles['ev__hm-pill-name']}>{t.value}</span>
+                                    <span className={`${styles['ev__nm-kind']} ${styles['ev__nm-kind--any']}`}>{t.label}</span>
                                   </button>
                                 );
                               })}
@@ -3231,7 +3249,7 @@ export default function NewEvaluation() {
                               </span>
                               <p className={styles['ev__ty-q']}>How should the agent be tested?</p>
                             </div>
-                            <div className={styles['ev__ty-choices']}>
+                            <div className={`${styles['ev__ty-choices']} ${styles['ev__ty-choices--500']}`}>
                               {[
                                 {
                                   v: false,
@@ -3307,7 +3325,7 @@ export default function NewEvaluation() {
                                 <p className={styles['ev__ty-q']}>Which agents should be compared?</p>
                                 <span className={styles['ev__hm-count']}>Pick one or more</span>
                               </div>
-                              <div className={styles['ev__ty-choices']}>
+                              <div className={`${styles['ev__ty-choices']} ${styles['ev__ty-choices--400']}`}>
                                 {HARNESS_AGENTS.map((a) => {
                                   const on = draft.harnessAgents.includes(a.id);
                                   return (
@@ -5519,6 +5537,8 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
 
 
 
@@ -11224,6 +11244,10 @@ $ev-base-font: 0.8125rem;
   &__ty-q { font-size: 1em; font-weight: 700; color: $ink; }
   // auto-fit: the choices stretch to fill the row, like the type tiles above
   &__ty-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  // fixed card widths: "How should the agent be tested?" 500px, "Which agents
+  // should be compared?" 400px (shrinks to the row on narrow screens)
+  &__ty-choices--500 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 500px)); }
+  &__ty-choices--400 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 400px)); }
   &__ty-choice {
     display: flex;
     flex-direction: column;
