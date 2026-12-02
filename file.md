@@ -299,11 +299,18 @@ const parseNumInput = (s: string): number => (s === '' ? NaN : Number(s));
 const displayNumInput = (v: number | undefined): number | string =>
   v === undefined || Number.isNaN(v) ? '' : v;
 
-const SUGGESTED_NAMES = [
-  'Q3 Model Selection',
-  'Support Bot Regression',
-  'RAG Accuracy v2',
-  'GLM-4.6 vs Claude',
+// Name presets for the common kinds of run, tagged by the eval type they
+// fit. On the Name step, presets for the type already picked (if the user
+// came back from a later step) are listed first.
+const SUGGESTED_NAMES: { name: string; kind: 'LLM' | 'Agent' | 'RAG' | 'Any' }[] = [
+  { name: 'LLM Baseline Benchmark', kind: 'LLM' },
+  { name: 'Model Comparison: Quality vs Cost', kind: 'LLM' },
+  { name: 'Prompt Change Regression', kind: 'LLM' },
+  { name: 'Agent Tool-Calling Accuracy', kind: 'Agent' },
+  { name: 'Agent Multi-Step Task Completion', kind: 'Agent' },
+  { name: 'RAG Faithfulness & Grounding', kind: 'RAG' },
+  { name: 'RAG Retrieval Quality (Top-K)', kind: 'RAG' },
+  { name: 'Pre-Release Safety & Toxicity Check', kind: 'Any' },
 ];
 
 const NAMING_TIPS = [
@@ -2345,16 +2352,27 @@ export default function NewEvaluation() {
     ...availableModels.map((m) => m.id),
   ];
   // ---- Name step: quick-add tokens ----------------------------------------
-  // One-click suffixes for the run name: this quarter, a version, today's
-  // date. Clicking a token that's already in the name takes it back out.
+  // One-click tags for the run name: the purpose of the run (baseline,
+  // regression, A/B test, pre-release, production), a version, this quarter
+  // and today's date. Clicking a token that's already in the name takes it
+  // back out.
   const nameTokens = (() => {
     const now = new Date();
     return [
-      `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`,
+      'Baseline',
+      'Regression',
+      'A/B Test',
+      'Pre-Release',
+      'Production',
       'v1',
+      `Q${Math.floor(now.getMonth() / 3) + 1} ${now.getFullYear()}`,
       now.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
     ];
   })();
+  const typeKind = draft.type === 'model' ? 'LLM' : draft.type === 'agent' ? 'Agent' : draft.type === 'rag' ? 'RAG' : null;
+  const orderedPresets = typeKind
+    ? [...SUGGESTED_NAMES.filter((p) => p.kind === typeKind), ...SUGGESTED_NAMES.filter((p) => p.kind !== typeKind)]
+    : SUGGESTED_NAMES;
   const toggleNameToken = (token: string) => {
     const at = draft.name.toLowerCase().indexOf(token.toLowerCase());
     const next =
@@ -3022,7 +3040,7 @@ export default function NewEvaluation() {
                               </span>
                               <div>
                                 <p className={styles['ev__hm-title']}>Quick add</p>
-                                <p className={styles['ev__hm-sub']}>Append a period, version or date. Click again to remove it.</p>
+                                <p className={styles['ev__hm-sub']}>Tag the name with its purpose, version or date. Click again to remove it.</p>
                               </div>
                             </div>
                             <div className={styles['ev__hm-pills']}>
@@ -3054,24 +3072,27 @@ export default function NewEvaluation() {
                               </span>
                               <div>
                                 <p className={styles['ev__hm-title']}>Start from a preset</p>
-                                <p className={styles['ev__hm-sub']}>Pick one to use it as the name, then edit it above.</p>
+                                <p className={styles['ev__hm-sub']}>Common LLM, Agent and RAG runs. Pick one, then edit it above.</p>
                               </div>
                             </div>
                             <div className={styles['ev__hm-pills']}>
-                              {SUGGESTED_NAMES.map((s) => {
-                                const on = draft.name === s;
+                              {orderedPresets.map((p) => {
+                                const on = draft.name === p.name;
                                 return (
                                   <button
-                                    key={s}
+                                    key={p.name}
                                     type="button"
                                     className={`${styles['ev__hm-pill']} ${on ? styles['ev__hm-pill--on'] : ''}`}
                                     aria-pressed={on}
-                                    onClick={() => dispatch(setDraft({ name: s }))}
+                                    onClick={() => dispatch(setDraft({ name: p.name }))}
                                   >
                                     <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
                                       <Check size={11} strokeWidth={3} />
                                     </span>
-                                    <span className={styles['ev__hm-pill-name']}>{s}</span>
+                                    <span className={styles['ev__hm-pill-name']}>{p.name}</span>
+                                    <span className={`${styles['ev__nm-kind']} ${styles[`ev__nm-kind--${p.kind.toLowerCase()}`]}`}>
+                                      {p.kind}
+                                    </span>
                                   </button>
                                 );
                               })}
@@ -3253,7 +3274,7 @@ export default function NewEvaluation() {
                                   >
                                     <span className={styles['ev__ty-choice-head']}>
                                       <span className={styles['ev__ty-choice-icon']}>
-                                        <ModeIcon size={15} />
+                                        <ModeIcon size={18} />
                                       </span>
                                       <span className={styles['ev__ty-choice-name']}>{o.l}</span>
                                       <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
@@ -3303,7 +3324,7 @@ export default function NewEvaluation() {
                                     >
                                       <span className={styles['ev__ty-choice-head']}>
                                         <span className={styles['ev__ty-choice-icon']}>
-                                          <Waypoints size={15} />
+                                          <Waypoints size={18} />
                                         </span>
                                         <span className={styles['ev__ty-choice-name']}>{a.title}</span>
                                         <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
@@ -3359,7 +3380,7 @@ export default function NewEvaluation() {
                                     >
                                       <span className={styles['ev__ty-choice-head']}>
                                         <span className={styles['ev__ty-choice-icon']}>
-                                          <Waypoints size={15} />
+                                          <Waypoints size={18} />
                                         </span>
                                         <span className={styles['ev__ty-choice-name']}>{f.title}</span>
                                         <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
@@ -5498,17 +5519,6 @@ export default function NewEvaluation() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -11008,6 +11018,20 @@ $ev-base-font: 0.8125rem;
     color: $ink;
   }
   &__nm-count { font-family: $mono; font-size: 0.9em; color: $ink-3; }
+  // type tag on each name preset (LLM / Agent / RAG / Any)
+  &__nm-kind {
+    flex-shrink: 0;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba($signal, 0.1);
+    color: $signal;
+    font-size: 0.7308em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    &--agent { background: rgba($violet-ink, 0.1); color: $violet-ink; }
+    &--rag { background: rgba($sky-ink, 0.1); color: $sky-ink; }
+    &--any { background: $line-2; color: $ink-2; }
+  }
 
   // naming tips: numbered list in a softer card
   &__nm-tips { background: $paper; box-shadow: none; }
@@ -11198,14 +11222,16 @@ $ev-base-font: 0.8125rem;
     &--done { border-color: $ok; background: $ok; color: #fff; }
   }
   &__ty-q { font-size: 1em; font-weight: 700; color: $ink; }
-  &__ty-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  // auto-fit: the choices stretch to fill the row, like the type tiles above
+  &__ty-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
   &__ty-choice {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 12px 14px;
+    gap: 8px;
+    padding: 16px 18px 18px;
     border: 1.5px solid $line;
-    border-radius: 12px;
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba($ink, 0.05);
     background: $card;
     font: inherit;
     text-align: left;
@@ -11217,24 +11243,24 @@ $ev-base-font: 0.8125rem;
   &__ty-choice-head { display: flex; align-items: center; gap: 10px; }
   &__ty-choice-icon {
     flex-shrink: 0;
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
     display: grid;
     place-items: center;
     background: $wash;
     color: $signal;
   }
   &__ty-choice--on &__ty-choice-icon { background: $signal; color: #fff; }
-  &__ty-choice-name { flex: 1; min-width: 0; font-weight: 700; color: $ink; }
-  &__ty-choice-desc { font-size: 0.8846em; line-height: 1.5; color: $ink-2; }
+  &__ty-choice-name { flex: 1; min-width: 0; font-family: $display; font-size: 1.0769em; font-weight: 800; color: $ink; }
+  &__ty-choice-desc { font-size: 0.9231em; line-height: 1.5; color: $ink-2; }
   &__ty-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
   &__ty-tag {
     padding: 2px 8px;
     border-radius: 999px;
     border: 1px solid $line;
     background: $card;
-    font-size: 0.7692em;
+    font-size: 0.8077em;
     font-weight: 600;
     color: $ink-2;
   }
