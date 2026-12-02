@@ -441,26 +441,19 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                     </div>
                   </header>
 
-                  <div className={styles['hs__md-meta']}>
-                    <span>
-                      <Key k="tool_match" /> <Val k="tool_match" v={d?.tool_match} />
-                    </span>
-                    <span>
-                      <Key k="started_at" /> <b title={tip('started_at', d?.started_at)}>{show('started_at', d?.started_at)}</b>
-                    </span>
-                    <span>
-                      <Key k="finished_at" /> <b title={tip('finished_at', d?.finished_at)}>{show('finished_at', d?.finished_at)}</b>
-                    </span>
+                  <div className={styles['hs__md-tiles']}>
+                    {['tool_match', 'started_at', 'finished_at'].map((f) => tile(f, d?.[f]))}
                   </div>
 
                   <div className={styles['hs__md-dims']}>
                     {DIMENSIONS.map((x) => (
                       <section key={x.key} className={styles['hs__md-dim']}>
-                        <p className={styles['hs__md-dim-title']}>{x.title}</p>
-                        <div className={styles['hs__md-dim-score']}>
-                          <b title={x.key}>{raw(d?.[x.key])}</b>
-                          <Key k={x.key} />
-                        </div>
+                        <p className={styles['hs__md-dim-title']} title={x.key}>
+                          {x.title}
+                        </p>
+                        <b className={styles['hs__md-dim-score']} title={x.key}>
+                          {raw(d?.[x.key])}
+                        </b>
                         {unit(d?.[x.key]) !== null && (
                           <span className={styles['hs__md-bar']}>
                             <i style={{ width: `${(unit(d?.[x.key]) as number) * 100}%` }} />
@@ -511,6 +504,23 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -1091,57 +1101,66 @@ $display: $font-display;
   &__md-item-reward { font-family: $mono; font-size: 0.9231em; font-weight: 700; color: $ink; }
   &__md-dot { width: 7px; height: 7px; border-radius: 50%; background: $ink-3; &--on { background: $signal; } }
 
+  // Detail panel: one type scale and one card style throughout.
+  //   section label  0.7692em / 700 / uppercase / ink-3
+  //   field label    0.8462em / 500 / ink-2
+  //   value          0.9615em / 650 / ink (tabular figures)
+  //   big figure     1.6154em / 750 / ink (reward, dimension scores)
+  // Cards (dimensions, timing, details, recovery) share border, radius,
+  // padding and a 3-column grid, so their edges line up.
   &__md-panel {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 18px;
     padding: 20px 22px;
     border: 1px solid $line;
     border-radius: 14px;
     background: $card;
     box-shadow: 0 1px 2px rgba($ink, 0.04), 0 10px 24px -22px rgba($ink, 0.4);
+    .hs__key { font-family: $sans; font-size: 0.8462em; font-weight: 500; line-height: 1.35; color: $ink-2; white-space: normal; }
   }
-  &__md-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid $line-2; }
-  &__md-eyebrow { font-size: 0.7692em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: $ink-3; }
-  &__md-title { margin: 2px 0 0; font-family: $display; font-size: 1.3846em; font-weight: 750; letter-spacing: -0.01em; color: $ink; overflow-wrap: anywhere; }
-  &__md-sub { margin-top: 2px; font-family: $mono; font-size: 0.8846em; color: $ink-2; overflow-wrap: anywhere; }
+  &__md-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid $line-2; }
+  &__md-eyebrow,
+  &__md-dim-title,
+  &__md-block-title { margin: 0; font-family: $sans; font-size: 0.7692em; font-weight: 700; line-height: 1.3; letter-spacing: 0.08em; text-transform: uppercase; color: $ink-3; }
+  &__md-title { margin: 4px 0 0; font-family: $display; font-size: 1.3846em; font-weight: 750; line-height: 1.25; letter-spacing: -0.01em; color: $ink; overflow-wrap: anywhere; }
+  &__md-sub { margin-top: 3px; font-family: $mono; font-size: 0.8462em; line-height: 1.4; color: $ink-2; overflow-wrap: anywhere; }
   &__md-reward {
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 4px;
-    min-width: 110px;
-    b { font-family: $display; font-size: 1.8462em; font-weight: 750; line-height: 1; color: $ink; }
-    .hs__key { font-size: 0.8462em; color: $ink-2; }
-    .hs__val-bar { width: 110px; }
-  }
-  &__md-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 22px;
-    font-size: 0.9231em;
-    color: $ink-2;
-    > span { display: inline-flex; align-items: center; gap: 8px; }
-    .hs__key { color: $ink-2; font-weight: 600; }
-    b { font-weight: 600; color: $ink; }
+    gap: 6px;
+    min-width: 120px;
+    b { font-family: $display; font-size: 1.6154em; font-weight: 750; line-height: 1; color: $ink; font-variant-numeric: tabular-nums; }
+    .hs__val-bar { width: 120px; }
   }
 
-  &__md-dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-  &__md-dim {
+  // shared 3-column grid for every group of cards
+  &__md-dims,
+  &__md-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  &__md-block { display: flex; flex-direction: column; gap: 10px; }
+
+  // shared card
+  &__md-dim,
+  &__md-tile {
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
     padding: 14px 16px;
     border: 1px solid $line;
     border-radius: 12px;
     background: $card;
   }
-  &__md-dim-title { font-size: 0.7692em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: $ink-3; }
-  &__md-dim-score { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-  &__md-dim-score b { font-family: $display; font-size: 1.6154em; font-weight: 750; line-height: 1; color: $ink; }
-  &__md-dim-score .hs__key { font-size: 0.8462em; font-weight: 500; color: $ink-3; }
+  &__md-dim { gap: 10px; }
+  &__md-tile {
+    gap: 6px;
+    min-height: 72px;
+    .hs__val { min-width: 0; }
+    b { font-family: $sans; font-size: 0.9615em; font-weight: 650; line-height: 1.3; color: $ink; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  }
+  &__md-dim-score { font-family: $display; font-size: 1.6154em; font-weight: 750; line-height: 1; color: $ink; font-variant-numeric: tabular-nums; }
   &__md-bar {
     display: block;
     height: 4px;
@@ -1151,36 +1170,28 @@ $display: $font-display;
     i { display: block; height: 100%; border-radius: inherit; background: $signal; }
   }
   &__md-dim-list {
-    margin: 0;
+    margin: auto 0 0;
     padding-top: 10px;
-    border-top: 1px dashed $line;
+    border-top: 1px solid $line-2;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-    dt { min-width: 0; .hs__key { white-space: normal; font-weight: 500; color: $ink-2; } }
-    dd { margin: 0; font-family: $mono; font-weight: 700; color: $ink; }
-  }
-
-  &__md-block { display: flex; flex-direction: column; gap: 8px; }
-  &__md-block-title { font-size: 0.9231em; font-weight: 700; color: $ink; }
-  &__md-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-  &__md-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-    padding: 9px 12px;
-    border: 1px solid $line-2;
-    border-radius: 10px;
-    background: $paper;
-    .hs__key { font-size: 0.8462em; font-weight: 500; color: $ink-2; white-space: normal; }
-    b { font-family: $mono; font-weight: 700; color: $ink; overflow-wrap: anywhere; }
+    gap: 8px;
+    > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 20px; }
+    dt { min-width: 0; }
+    dd { margin: 0; flex-shrink: 0; font-family: $sans; font-size: 0.9615em; font-weight: 650; color: $ink; font-variant-numeric: tabular-nums;
+      .hs__val { min-width: 0; align-items: flex-end; text-align: right; }
+    }
   }
 
   @media (max-width: 900px) {
     &__md { grid-template-columns: 1fr; }
     &__md-list { position: static; max-height: 260px; }
+  }
+  @media (max-width: 1100px) {
+    &__md-dims, &__md-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    &__md-dims, &__md-tiles { grid-template-columns: 1fr; }
   }
 }
 // runs table: values read left to right next to their labels
