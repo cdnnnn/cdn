@@ -3038,23 +3038,20 @@ export default function NewEvaluation() {
                               </p>
                             </div>
                           </div>
-                          <div className={styles['ev__hm-pills']} role="radiogroup" aria-label="Quick add a name">
+                          {/* Original Step 1 chip style (ev__preset): plain chips with a
+                              + icon, a check once picked. */}
+                          <div className={styles['ev__quick-row']}>
                             {quickNames.map((q) => {
                               const on = draft.name.trim() === q.name;
                               return (
                                 <button
                                   key={q.name}
                                   type="button"
-                                  role="radio"
-                                  aria-checked={on}
-                                  className={`${styles['ev__hm-pill']} ${on ? styles['ev__hm-pill--on'] : ''}`}
+                                  aria-pressed={on}
+                                  className={`${styles.ev__preset} ${on ? styles['ev__preset--on'] : ''}`}
                                   onClick={() => dispatch(setDraft({ name: on ? '' : q.name }))}
                                 >
-                                  <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
-                                  <span className={styles['ev__hm-pill-name']}>{q.name}</span>
-                                  <span className={`${styles['ev__nm-kind']} ${styles[`ev__nm-kind--${q.kind.toLowerCase()}`]}`}>
-                                    {q.kind}
-                                  </span>
+                                  {on ? <Check size={13} strokeWidth={3} /> : <Plus size={13} strokeWidth={2.5} />} {q.name}
                                 </button>
                               );
                             })}
@@ -5450,6 +5447,9 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
+
 
 
 
@@ -10888,8 +10888,9 @@ $ev-base-font: 0.8125rem;
     position: relative;
     display: flex;
     align-items: center;
-    border: 1.5px solid $line;
-    border-radius: 10px;
+    max-width: 560px;
+    border: 1px solid $line;
+    border-radius: 8px;
     background: $card;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
     &:hover { border-color: $ink-3; }
@@ -10899,23 +10900,22 @@ $ev-base-font: 0.8125rem;
   &__nm-input {
     flex: 1;
     min-width: 0;
-    height: 42px;
-    padding: 0 14px;
+    height: 36px;
+    padding: 0 12px;
     border: 0;
     background: transparent;
-    font-family: $display;
-    font-size: 1.1538em;
-    font-weight: 800;
-    letter-spacing: -0.01em;
+    font-family: $sans;
+    font-size: 1em;
+    font-weight: 500;
     color: $ink;
     outline: none;
-    &::placeholder { color: $ink-3; font-weight: 600; }
+    &::placeholder { color: $ink-3; font-weight: 400; }
   }
   &__nm-clear {
     flex-shrink: 0;
-    width: 26px;
-    height: 26px;
-    margin-right: 8px;
+    width: 22px;
+    height: 22px;
+    margin-right: 7px;
     border: 0;
     border-radius: 8px;
     background: $paper;
