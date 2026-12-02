@@ -4543,17 +4543,39 @@ export default function NewEvaluation() {
                                   </div>
                                   {draft.retestOnWrong ? (
                                     <>
-                                      <div className={styles['ev__hm-value']}>
-                                        <input
-                                          type="number"
-                                          className={styles['ev__hm-input']}
-                                          min={MIN_RETEST_ROUNDS}
-                                          max={MAX_RETEST_ROUNDS}
-                                          aria-label="Retest rounds at most"
-                                          value={displayNumInput(draft.retestMaxRounds)}
-                                          onChange={(e) => updateRetestMaxRounds(parseNumInput(e.target.value))}
-                                          onBlur={clampRetestMaxRoundsOnBlur}
-                                        />
+                                      {/* Same compact −/input/+ stepper as Questions to run. */}
+                                      <div className={styles['ev__hm-qrow']}>
+                                        <div className={styles['ev__hm-stepper']}>
+                                          <button
+                                            type="button"
+                                            aria-label="Fewer rounds"
+                                            disabled={Number.isNaN(draft.retestMaxRounds) || draft.retestMaxRounds <= MIN_RETEST_ROUNDS}
+                                            onClick={() =>
+                                              updateRetestMaxRounds(clampRetestRounds((Number.isNaN(draft.retestMaxRounds) ? MIN_RETEST_ROUNDS + 1 : draft.retestMaxRounds) - 1))
+                                            }
+                                          >
+                                            <Minus size={13} />
+                                          </button>
+                                          <input
+                                            type="number"
+                                            min={MIN_RETEST_ROUNDS}
+                                            max={MAX_RETEST_ROUNDS}
+                                            aria-label="Retest rounds at most"
+                                            value={displayNumInput(draft.retestMaxRounds)}
+                                            onChange={(e) => updateRetestMaxRounds(parseNumInput(e.target.value))}
+                                            onBlur={clampRetestMaxRoundsOnBlur}
+                                          />
+                                          <button
+                                            type="button"
+                                            aria-label="More rounds"
+                                            disabled={!Number.isNaN(draft.retestMaxRounds) && draft.retestMaxRounds >= MAX_RETEST_ROUNDS}
+                                            onClick={() =>
+                                              updateRetestMaxRounds(clampRetestRounds((Number.isNaN(draft.retestMaxRounds) ? MIN_RETEST_ROUNDS - 1 : draft.retestMaxRounds) + 1))
+                                            }
+                                          >
+                                            <Plus size={13} />
+                                          </button>
+                                        </div>
                                         <span className={styles['ev__hm-of']}>
                                           rounds at most ({MIN_RETEST_ROUNDS} to {MAX_RETEST_ROUNDS})
                                         </span>
@@ -4566,7 +4588,9 @@ export default function NewEvaluation() {
                                             <button
                                               key={name}
                                               type="button"
-                                              className={`${styles['ev__hm-preset']} ${on ? styles['ev__hm-preset--on'] : ''}`}
+                                              className={`${styles['ev__hm-preset']} ${styles['ev__hm-preset--lg']} ${
+                                                on ? styles['ev__hm-preset--on'] : ''
+                                              }`}
                                               aria-pressed={on}
                                               onClick={() => dispatch(setDraft({ retestVerifyMetric: on ? null : name }))}
                                             >
@@ -5418,20 +5442,6 @@ export default function NewEvaluation() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -10715,6 +10725,8 @@ $ev-base-font: 0.8125rem;
   }
   &__hm-pill--on &__hm-pill-name { color: $signal; }
   &__hm-pill-judge { flex-shrink: 0; color: $stat-violet; }
+  // Retest on wrong: the verify-metric choices, a size up from the small presets.
+  &__hm-preset--lg { padding: 8px 16px; font-size: 0.9615em; border-radius: 10px; }
   // Questions to run | Instruction row: both cards take the row's height and
   // the instruction textarea fills whatever is left in its card.
   &__hm-grid--stretch { align-items: stretch; }
