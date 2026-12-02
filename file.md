@@ -10,9 +10,9 @@ import styles from './HarnessScorecard.module.scss';
 // 'harness'), rendered by History.tsx in place of the per-model results
 // table. It shows GET /harbor/runs/{eval_id} exactly as received:
 //   1. runs               — every run field, one column per run
-//   2. dimension_results  — every trial of the selected run, one column per
-//                           field; open a row for its dimension_details and
-//                           dimension_details.recovery
+//   2. dimension_results  — every trial of the selected run, key columns
+//                           only; open a row for all other fields (grouped),
+//                           dimension_details and dimension_details.recovery
 // Field names are shown as readable labels (raw key on hover). Values are not rounded, rescaled or
 // derived: null shows as "null", a missing field as "—", booleans as
 // true/false. Fields the backend adds later appear automatically after the
@@ -123,36 +123,26 @@ const RUN_GROUPS: { title: string; fields: string[] }[] = [
   { title: 'Scores', fields: ['mean_reward', 'pass_rate'] },
   { title: 'Timing', fields: ['created_at'] },
 ];
-// Dimension Results table: a band of column groups above the field headers.
-const TRIAL_GROUP: Record<string, string> = {
-  trial_name: 'Trial',
-  task_name: 'Trial',
-  reward: 'Trial',
-  tool_integration_score: 'Tool Integration',
-  tool_call_count: 'Tool Integration',
-  tool_error_count: 'Tool Integration',
-  context_management_score: 'Context Management',
-  context_truncation_events: 'Context Management',
-  max_context_tokens: 'Context Management',
-  orchestration_score: 'Orchestration',
-  orchestration_steps: 'Orchestration',
-  orchestration_replans: 'Orchestration',
-  started_at: 'Timing',
-  finished_at: 'Timing',
-  tool_match: 'Match',
-};
-// Contiguous runs of the same group, for colSpan.
-const bands = (fields: string[]) =>
-  fields.reduce<{ title: string; span: number }[]>((acc, f) => {
-    const t = TRIAL_GROUP[f] ?? 'Other';
-    const last = acc[acc.length - 1];
-    if (last && last.title === t) last.span += 1;
-    else acc.push({ title: t, span: 1 });
-    return acc;
-  }, []);
-// A group starts at this column (draws a divider on its left).
-const startsGroup = (fields: string[], i: number) =>
-  i > 0 && (TRIAL_GROUP[fields[i]] ?? 'Other') !== (TRIAL_GROUP[fields[i - 1]] ?? 'Other');
+// Dimension Results: the compact table shows these columns (task_name also
+// carries trial_name underneath); every other field is in the opened row,
+// grouped as below. Unknown fields go to "Other".
+const SUMMARY_FIELDS = [
+  'task_name',
+  'reward',
+  'tool_integration_score',
+  'context_management_score',
+  'orchestration_score',
+  'tool_match',
+];
+const DETAIL_GROUPS: { title: string; fields: string[] }[] = [
+  { title: 'Tool Integration', fields: ['tool_integration_score', 'tool_call_count', 'tool_error_count'] },
+  {
+    title: 'Context Management',
+    fields: ['context_management_score', 'context_truncation_events', 'max_context_tokens'],
+  },
+  { title: 'Orchestration', fields: ['orchestration_score', 'orchestration_steps', 'orchestration_replans'] },
+  { title: 'Timing', fields: ['started_at', 'finished_at'] },
+];
 // Fields shown with a thin bar: score-like values between 0 and 1, drawn at
 // exactly that width.
 const BAR_FIELDS = new Set(['mean_reward', 'pass_rate', 'reward', 'tool_integration_score', 'context_management_score', 'orchestration_score']);
@@ -373,21 +363,17 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
           </div>
         )}
 
+        {/* Compact table: the key columns only, so it fits without a
+            horizontal scroll. Opening a row shows every other field,
+            grouped (Tool Integration, Context Management, Orchestration,
+            Timing, Other), then dimension_details and its recovery. */}
         <div className={styles['hs__table-wrap']}>
-          <table className={`${styles.hs__table} ${styles['hs__table--rows']}`}>
+          <table className={`${styles.hs__table} ${styles['hs__table--rows']} ${styles['hs__table--compact']}`}>
             <thead>
-              <tr className={styles['hs__bands']}>
-                <th />
-                {bands(trialFields).map((b, i) => (
-                  <th key={i} colSpan={b.span} className={i > 0 ? styles['hs__group-start'] : ''}>
-                    {b.title}
-                  </th>
-                ))}
-              </tr>
               <tr>
                 <th />
-                {trialFields.map((f, i) => (
-                  <th key={f} className={startsGroup(trialFields, i) ? styles['hs__group-start'] : ''}>
+                {SUMMARY_FIELDS.map((f) => (
+                  <th key={f} className={f === 'task_name' ? '' : styles['hs__th-num']}>
                     <Key k={f} />
                   </th>
                 ))}
@@ -402,7 +388,20 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                 const recObj = isObj(rec) ? rec : null;
                 const detailFields = detObj ? fieldsOf([detObj], DETAIL_FIELDS, ['recovery']) : [];
                 const recoveryFields = recObj ? fieldsOf([recObj], RECOVERY_FIELDS, []) : [];
+                const otherFields = trialFields.filter(
+                  (f) => !SUMMARY_FIELDS.includes(f) && f !== 'trial_name' && !DETAIL_GROUPS.some((g) => g.fields.includes(f))
+                );
                 const toggle = () => setOpenRow(open ? null : i);
+                const tile = (f: string, v: unknown) => (
+                  <div key={f} className={styles['hs__trace-stat']}>
+                    <span>
+                      <Key k={f} />
+                    </span>
+                    <b>
+                      <Val k={f} v={v} />
+                    </b>
+                  </div>
+                );
                 return (
                   <Fragment key={i}>
                     <tr className={open ? styles['hs__row--open'] : ''} onClick={toggle}>
@@ -419,21 +418,41 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                         </button>
                       </td>
-                      {trialFields.map((f, fi) => (
-                        <td
-                          key={f}
-                          className={`${isNum(d?.[f]) ? styles.hs__num : ''} ${
-                            startsGroup(trialFields, fi) ? styles['hs__group-start'] : ''
-                          }`}
-                        >
-                          <Val k={f} v={d?.[f]} />
-                        </td>
-                      ))}
+                      {SUMMARY_FIELDS.map((f) =>
+                        f === 'task_name' ? (
+                          <td key={f} className={styles['hs__task-cell']}>
+                            <b title="task_name">{raw(d?.task_name)}</b>
+                            <small title="trial_name">{raw(d?.trial_name)}</small>
+                          </td>
+                        ) : (
+                          <td key={f} className={isNum(d?.[f]) ? styles.hs__num : ''}>
+                            <Val k={f} v={d?.[f]} />
+                          </td>
+                        )
+                      )}
                     </tr>
                     {open && (
                       <tr className={styles['hs__row--trace']}>
-                        <td colSpan={trialFields.length + 1}>
+                        <td colSpan={SUMMARY_FIELDS.length + 1}>
                           <div className={styles.hs__trace}>
+                            <div className={styles['hs__trace-groups']}>
+                              {DETAIL_GROUPS.map((g) => {
+                                const fs = g.fields.filter((f) => trialFields.includes(f));
+                                if (fs.length === 0) return null;
+                                return (
+                                  <section key={g.title} className={styles['hs__trace-group']}>
+                                    <p className={styles['hs__trace-group-title']}>{g.title}</p>
+                                    <div className={styles['hs__trace-stats']}>{fs.map((f) => tile(f, d?.[f]))}</div>
+                                  </section>
+                                );
+                              })}
+                              {otherFields.length > 0 && (
+                                <section className={styles['hs__trace-group']}>
+                                  <p className={styles['hs__trace-group-title']}>Other</p>
+                                  <div className={styles['hs__trace-stats']}>{otherFields.map((f) => tile(f, d?.[f]))}</div>
+                                </section>
+                              )}
+                            </div>
                             <div className={styles['hs__trace-head']}>
                               <span>
                                 <span className={styles['hs__trace-title']} title="dimension_details">Dimension Details</span>
@@ -441,16 +460,7 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                               </span>
                             </div>
                             {detObj && (
-                              <div className={styles['hs__trace-stats']}>
-                                {detailFields.map((f) => (
-                                  <div key={f} className={styles['hs__trace-stat']}>
-                                    <span>
-                                      <Key k={f} />
-                                    </span>
-                                    <b>{raw(detObj?.[f])}</b>
-                                  </div>
-                                ))}
-                              </div>
+                              <div className={styles['hs__trace-stats']}>{detailFields.map((f) => tile(f, detObj?.[f]))}</div>
                             )}
                             {detObj && (
                               <>
@@ -461,16 +471,7 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                                   </span>
                                 </div>
                                 {recObj && (
-                                  <div className={styles['hs__trace-stats']}>
-                                    {recoveryFields.map((f) => (
-                                      <div key={f} className={styles['hs__trace-stat']}>
-                                        <span>
-                                          <Key k={f} />
-                                        </span>
-                                        <b>{raw(recObj?.[f])}</b>
-                                      </div>
-                                    ))}
-                                  </div>
+                                  <div className={styles['hs__trace-stats']}>{recoveryFields.map((f) => tile(f, recObj?.[f]))}</div>
                                 )}
                               </>
                             )}
@@ -483,7 +484,7 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
               })}
               {trials.length === 0 && (
                 <tr>
-                  <td colSpan={trialFields.length + 1} className={styles.hs__none}>
+                  <td colSpan={SUMMARY_FIELDS.length + 1} className={styles.hs__none}>
                     dimension_results: [] (no items for this run)
                   </td>
                 </tr>
@@ -495,12 +496,6 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
     </div>
   );
 }
-
-
-
-
-
-
 
 
 
@@ -1047,18 +1042,61 @@ $display: $font-display;
     &--on { background: $card; color: $ink; box-shadow: 0 1px 3px rgba($ink, 0.12); }
   }
 
-  // trials table: column-group band and dividers between groups
-  &__bands th {
-    padding: 8px 14px 6px !important;
-    background: $paper !important;
-    border-bottom: 1px solid $line-2 !important;
-    font-size: 0.7692em !important;
-    font-weight: 700 !important;
+  // Dimension Results: compact table (no horizontal scroll) + grouped details
+  &__table--compact { table-layout: fixed; }
+  &__table--compact th:first-child { width: 44px; }
+  &__table--compact th:nth-child(2) { width: 30%; }
+  &__table--compact th, &__table--compact td { white-space: normal; }
+  th.hs__th-num { text-align: right; }
+  &__table--compact th .hs__key { white-space: normal; }
+  &__table--compact th { vertical-align: bottom; line-height: 1.3; }
+  &__task-cell b { display: block; font-family: $display; font-weight: 650; color: $ink; overflow-wrap: anywhere; }
+  &__task-cell small { display: block; margin-top: 2px; font-family: $mono; font-size: 0.8462em; color: $ink-3; overflow-wrap: anywhere; }
+  &__table--compact td.hs__num .hs__val { align-items: flex-end; }
+
+  &__trace-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  &__trace-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid $line;
+    border-radius: 12px;
+    background: $card;
+  }
+  &__trace-group-title {
+    font-size: 0.7692em;
+    font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: $ink-3 !important;
+    color: $ink-3;
   }
-  th.hs__group-start, td.hs__group-start { border-left: 1px solid $line-2; }
+  &__trace-group &__trace-stats { grid-template-columns: 1fr; gap: 6px; }
+  &__trace-group &__trace-stat {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border-color: $line-2;
+    background: $paper;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    > span { flex: 1 0 auto; }
+    > b {
+      flex: 0 1 auto;
+      margin-left: auto;
+      min-width: 0;
+      font-size: 0.9615em;
+      white-space: normal;
+      overflow: visible;
+      text-align: right;
+      overflow-wrap: anywhere;
+    }
+  }
+  &__trace-group &__trace-stat .hs__key { white-space: normal; }
+  &__trace-stat .hs__val { min-width: 0; }
+  &__trace-group &__trace-stat .hs__val { align-items: flex-end; }
 }
 // runs table: values read left to right next to their labels
 .hs__table--runs td.hs__num { text-align: left; }
