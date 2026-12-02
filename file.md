@@ -3176,10 +3176,10 @@ export default function NewEvaluation() {
                       validation as before; only the markup and styles changed. */}
                   {step === 1 && (
                     <div className={styles.ev__ty}>
-                      {/* Type cards: the earlier row design (dark icon chip, name and
-                          description, check mark) when not selected; the selected card gets the
-                          newer look (accent border, soft tint, glow, icon in the type's accent). */}
-                      <div className={styles.ev__options} role="radiogroup" aria-label="Evaluation type">
+                      {/* Type cards: same design as the Agent setup choice cards below
+                          (ev__ty-choice): icon chip, name and radio on top, description under
+                          it. Three across, one column under 1100px. */}
+                      <div className={`${styles['ev__ty-choices']} ${styles['ev__ty-choices--types']}`} role="radiogroup" aria-label="Evaluation type">
                         {TYPE_OPTIONS.map((o) => {
                           const Icon = o.icon;
                           const on = draft.type === o.value;
@@ -3189,31 +3189,24 @@ export default function NewEvaluation() {
                               type="button"
                               role="radio"
                               aria-checked={on}
-                              className={`${styles.ev__option} ${styles['ev__ty-opt']} ${o.variant ? styles[`ev__ty-opt--${o.variant}`] : ''} ${
-                                on ? `${styles['ev__option--on']} ${styles['ev__ty-opt--on']}` : ''
-                              } ${o.disabled ? styles['ev__option--off'] : ''}`}
+                              className={`${styles['ev__ty-choice']} ${on ? styles['ev__ty-choice--on'] : ''} ${
+                                o.disabled ? styles['ev__ty-choice--off'] : ''
+                              }`}
                               onClick={() => !o.disabled && dispatch(setDraftType(o.value))}
                               disabled={o.disabled}
                             >
-                              <span
-                                className={`${styles['ev__option-icon']} ${
-                                  o.variant ? styles[`ev__option-icon--${o.variant}`] : ''
-                                }`}
-                              >
-                                <Icon size={20} />
-                              </span>
-                              <span className={styles['ev__option-main']}>
-                                <span className={styles['ev__option-name']}>
-                                  {o.label}
-                                  {o.disabled && <span className={styles.ev__badge}>Soon</span>}
+                              <span className={styles['ev__ty-choice-head']}>
+                                <span className={styles['ev__ty-choice-icon']}>
+                                  <Icon size={18} />
                                 </span>
-                                <span className={styles['ev__option-desc']}>{o.sub}</span>
+                                <span className={styles['ev__ty-choice-name']}>{o.label}</span>
+                                {o.disabled ? (
+                                  <span className={styles['ev__hm-badge']}>Soon</span>
+                                ) : (
+                                  <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
+                                )}
                               </span>
-                              {on && (
-                                <span className={styles.ev__mark}>
-                                  <Check size={13} strokeWidth={3} />
-                                </span>
-                              )}
+                              <span className={styles['ev__ty-choice-desc']}>{o.sub}</span>
                             </button>
                           );
                         })}
@@ -3391,7 +3384,7 @@ export default function NewEvaluation() {
                                 <p className={styles['ev__ty-q']}>Which framework does the agent run on?</p>
                                 <span className={styles['ev__hm-count']}>Optional</span>
                               </div>
-                              <div className={`${styles['ev__ty-choices']} ${styles['ev__ty-choices--400']}`}>
+                              <div className={`${styles['ev__ty-choices']} ${styles['ev__ty-choices--350']}`}>
                                 {AGENT_FRAMEWORKS.map((f) => {
                                   const on = draft.agentFramework === f.id;
                                   return (
@@ -5543,6 +5536,13 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
+
+
+
+
+
 
 
 
@@ -11160,26 +11160,6 @@ $ev-base-font: 0.8125rem;
   &__ty { display: flex; flex-direction: column; gap: 16px; }
   &__ty-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 
-  // Type cards use the earlier ev__option row design; ev__ty-opt only adds
-  // the newer selected look on top: accent border, soft tint, glow, and the
-  // icon chip and check mark in the type's accent (model = signal,
-  // agent = violet, rag = sky).
-  &__ty-opt {
-    --ty-accent: #{$signal};
-    &--agent { --ty-accent: #{$violet-ink}; }
-    &--rag { --ty-accent: #{$sky-ink}; }
-  }
-  &__option#{&}__ty-opt--on,
-  &__option#{&}__ty-opt--on:hover {
-    border-color: var(--ty-accent);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--ty-accent) 7%, transparent) 0%, transparent 70%), $card;
-    box-shadow: 0 10px 24px -14px var(--ty-accent);
-  }
-  &__ty-opt--on &__option-icon { background: var(--ty-accent); }
-  &__ty-opt--on &__mark {
-    background: var(--ty-accent);
-    box-shadow: 0 2px 6px color-mix(in srgb, var(--ty-accent) 40%, transparent);
-  }
 
   // each tile carries its own accent colour (model = signal, agent = violet,
   // rag = sky) through --ty-accent
@@ -11257,8 +11237,16 @@ $ev-base-font: 0.8125rem;
   // fixed card widths: "How should the agent be tested?" and "Which framework
   // does the agent run on?" 400px, "Which agents should be compared?" 350px
   // (each shrinks to the row on narrow screens)
-  &__ty-choices--400 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 400px)); }
-  &__ty-choices--350 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 350px)); }
+  // Fixed widths use a wrapping flex row with a fixed card width, rather than
+  // CSS min() inside the grid, so they also apply with older Sass versions
+  // (which try to evaluate min() themselves).
+  &__ty-choices--400,
+  &__ty-choices--350 { display: flex; flex-wrap: wrap; }
+  &__ty-choices--400 > * { flex: 0 0 auto; width: 400px; max-width: 100%; }
+  &__ty-choices--350 > * { flex: 0 0 auto; width: 350px; max-width: 100%; }
+  // Type step (Model / Agent / RAG): three equal columns
+  &__ty-choices--types { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  &__ty-choice--off { opacity: 0.55; cursor: not-allowed; }
   &__ty-choice {
     display: flex;
     flex-direction: column;
@@ -11314,5 +11302,6 @@ $ev-base-font: 0.8125rem;
 
   @media (max-width: 1100px) {
     &__ty-tiles { grid-template-columns: minmax(0, 1fr); }
+    &__ty-choices--types { grid-template-columns: minmax(0, 1fr); }
   }
 }
