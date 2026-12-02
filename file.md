@@ -4279,8 +4279,13 @@ export default function NewEvaluation() {
                                     </span>
                                   </div>
                                 )}
-                                <div className={styles['ev__hm-meter']}>
-                                  <i style={{ width: `${Math.round(runShare * 100)}%` }} />
+                                {/* Short usage bar with a percentage, so it stays a compact
+                                    indicator instead of stretching across a wide card. */}
+                                <div className={styles['ev__hm-usage']}>
+                                  <div className={`${styles['ev__hm-meter']} ${styles['ev__hm-meter--short']}`}>
+                                    <i style={{ width: `${Math.round(runShare * 100)}%` }} />
+                                  </div>
+                                  <span>{Math.round(runShare * 100)}% of the suite</span>
                                 </div>
                                 {!isFull && runPresets.length > 0 && (
                                   <div className={styles['ev__hm-presets']}>
@@ -4448,7 +4453,10 @@ export default function NewEvaluation() {
                                         ) : filteredCustomMetrics.length === 0 ? (
                                           <p className={styles['ev__hm-sub']}>Nothing matches "{metricSearch}".</p>
                                         ) : (
-                                          <div className={styles['ev__hm-metrics']}>
+                                          // Same compact pills as Built-in, name only. A small gavel
+                                          // marks metrics that need the judge model; the description
+                                          // is kept as the hover tooltip.
+                                          <div className={styles['ev__hm-pills']}>
                                             {filteredCustomMetrics.map((c) => {
                                               const on = draft.metrics.includes(c.id);
                                               return (
@@ -4457,26 +4465,17 @@ export default function NewEvaluation() {
                                                   type="button"
                                                   role="checkbox"
                                                   aria-checked={on}
-                                                  className={`${styles['ev__hm-metric']} ${on ? styles['ev__hm-metric--on'] : ''}`}
+                                                  className={`${styles['ev__hm-pill']} ${on ? styles['ev__hm-pill--on'] : ''}`}
                                                   onClick={() => dispatch(setDraft({ metrics: toggle(draft.metrics, c.id) }))}
                                                   title={c.description || c.name}
                                                 >
                                                   <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
                                                     <Check size={11} strokeWidth={3} />
                                                   </span>
-                                                  <span style={{ minWidth: 0 }}>
-                                                    <span className={styles['ev__hm-metric-name']}>
-                                                      {c.name}
-                                                      {c.required_judge && (
-                                                        <span className={styles['ev__hm-badge']}>
-                                                          <Gavel size={10} /> Judge
-                                                        </span>
-                                                      )}
-                                                    </span>
-                                                    {c.description && (
-                                                      <span className={styles['ev__hm-metric-desc']}>{c.description}</span>
-                                                    )}
-                                                  </span>
+                                                  <span className={styles['ev__hm-pill-name']}>{c.name}</span>
+                                                  {c.required_judge && (
+                                                    <Gavel size={12} className={styles['ev__hm-pill-judge']} aria-label="Needs the judge model" />
+                                                  )}
                                                 </button>
                                               );
                                             })}
@@ -5441,6 +5440,17 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -10724,7 +10734,18 @@ $ev-base-font: 0.8125rem;
     overflow-wrap: anywhere;
   }
   &__hm-pill--on &__hm-pill-name { color: $signal; }
-  &__hm-section &__hm-metric-name { overflow-wrap: anywhere; }
+  &__hm-pill-judge { flex-shrink: 0; color: $stat-violet; }
+  // Questions to run: a short bar plus a percentage, instead of a bar that
+  // stretches across the whole (full-width) card.
+  &__hm-usage {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8846em;
+    font-weight: 600;
+    color: $ink-2;
+  }
+  &__hm-meter--short { flex: 0 1 240px; min-width: 120px; }
   &__hm-badge { display: inline-flex; align-items: center; gap: 4px; }
 
   @media (max-width: 1100px) {
