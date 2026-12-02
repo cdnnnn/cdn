@@ -4175,9 +4175,10 @@ export default function NewEvaluation() {
                     <div className={`${styles.ev__form} ${styles['ev__form--scroll']}`}>
                       {/* Model / RAG / Agent standard benchmark Metrics step —
                           same card layout as the harness Metrics step below:
-                          setting cards in a grid (questions, retest), then a
-                          full-width Metrics card and an Instruction card. Same
-                          fields and draft values as before; only the markup changed. */}
+                          one full-width card per row, in this order: Questions to
+                          run, Metrics (Built-in and Custom as separate sections),
+                          Retest on wrong, Instruction. Same fields and draft values
+                          as before; only the markup changed. */}
                       {!isHarness &&
                         (() => {
                           const runN = Number.isNaN(draft.runSamples) ? NaN : draft.runSamples;
@@ -4201,190 +4202,98 @@ export default function NewEvaluation() {
                           const customSelected = draft.metrics.length - builtinSelected;
                           return (
                             <div className={styles.ev__hm}>
-                              <div
-                                className={styles['ev__hm-grid']}
-                                style={retestShown ? undefined : { gridTemplateColumns: 'minmax(0, 1fr)' }}
-                              >
-                                {/* How much to run */}
-                                <div className={styles['ev__hm-card']}>
-                                  <div className={styles['ev__hm-head']}>
-                                    <span className={styles['ev__hm-icon']}>
-                                      <LayoutGrid size={16} />
-                                    </span>
-                                    <div>
-                                      <p className={styles['ev__hm-title']}>Questions to run</p>
-                                      <p className={styles['ev__hm-sub']}>
-                                        Questions taken from the suite, for every model. Sent as run_samples.
-                                      </p>
-                                    </div>
+                              {/* How much to run */}
+                              <div className={styles['ev__hm-card']}>
+                                <div className={styles['ev__hm-head']}>
+                                  <span className={styles['ev__hm-icon']}>
+                                    <LayoutGrid size={16} />
+                                  </span>
+                                  <div>
+                                    <p className={styles['ev__hm-title']}>Questions to run</p>
+                                    <p className={styles['ev__hm-sub']}>
+                                      Questions taken from the suite, for every model. Sent as run_samples.
+                                    </p>
                                   </div>
+                                </div>
+                                <div className={styles['ev__hm-presets']}>
+                                  {[
+                                    { v: 'custom' as const, l: 'A sample' },
+                                    { v: 'full' as const, l: 'Every question' },
+                                  ].map((o) => (
+                                    <button
+                                      key={o.v}
+                                      type="button"
+                                      className={`${styles['ev__hm-preset']} ${
+                                        draft.runSamplesMode === o.v ? styles['ev__hm-preset--on'] : ''
+                                      }`}
+                                      onClick={() => dispatch(setDraft({ runSamplesMode: o.v }))}
+                                    >
+                                      {o.l}
+                                    </button>
+                                  ))}
+                                </div>
+                                {isFull ? (
+                                  <div className={styles['ev__hm-value']}>
+                                    <span className={styles['ev__hm-of']}>
+                                      All <b>{maxRunSamples.toLocaleString()}</b> questions in the suite will be used.
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className={styles['ev__hm-value']}>
+                                    <button
+                                      type="button"
+                                      className={styles['ev__hm-step']}
+                                      aria-label="Fewer questions"
+                                      disabled={Number.isNaN(runN) || runN <= 0}
+                                      onClick={() => setRunN((Number.isNaN(runN) ? 1 : runN) - 1)}
+                                    >
+                                      <Minus size={14} />
+                                    </button>
+                                    <input
+                                      type="number"
+                                      className={styles['ev__hm-input']}
+                                      min={0}
+                                      max={maxRunSamples}
+                                      aria-label="Questions per model"
+                                      value={displayNumInput(draft.runSamples)}
+                                      onChange={(e) => {
+                                        // An emptied field is held as NaN so it shows blank instead
+                                        // of snapping to 0; onBlur below (and launch) resolve it.
+                                        setRunN(parseNumInput(e.target.value));
+                                      }}
+                                      onBlur={() => {
+                                        if (Number.isNaN(draft.runSamples)) dispatch(setDraft({ runSamples: 0 }));
+                                      }}
+                                    />
+                                    <button
+                                      type="button"
+                                      className={styles['ev__hm-step']}
+                                      aria-label="More questions"
+                                      disabled={!Number.isNaN(runN) && runN >= maxRunSamples}
+                                      onClick={() => setRunN((Number.isNaN(runN) ? 0 : runN) + 1)}
+                                    >
+                                      <Plus size={14} />
+                                    </button>
+                                    <span className={styles['ev__hm-of']}>
+                                      of <b>{maxRunSamples.toLocaleString()}</b> per model
+                                    </span>
+                                  </div>
+                                )}
+                                <div className={styles['ev__hm-meter']}>
+                                  <i style={{ width: `${Math.round(runShare * 100)}%` }} />
+                                </div>
+                                {!isFull && runPresets.length > 0 && (
                                   <div className={styles['ev__hm-presets']}>
-                                    {[
-                                      { v: 'custom' as const, l: 'A sample' },
-                                      { v: 'full' as const, l: 'Every question' },
-                                    ].map((o) => (
+                                    {runPresets.map((n) => (
                                       <button
-                                        key={o.v}
+                                        key={n}
                                         type="button"
-                                        className={`${styles['ev__hm-preset']} ${
-                                          draft.runSamplesMode === o.v ? styles['ev__hm-preset--on'] : ''
-                                        }`}
-                                        onClick={() => dispatch(setDraft({ runSamplesMode: o.v }))}
+                                        className={`${styles['ev__hm-preset']} ${runN === n ? styles['ev__hm-preset--on'] : ''}`}
+                                        onClick={() => setRunN(n)}
                                       >
-                                        {o.l}
+                                        {n}
                                       </button>
                                     ))}
-                                  </div>
-                                  {isFull ? (
-                                    <div className={styles['ev__hm-value']}>
-                                      <span className={styles['ev__hm-of']}>
-                                        All <b>{maxRunSamples.toLocaleString()}</b> questions in the suite will be used.
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div className={styles['ev__hm-value']}>
-                                      <button
-                                        type="button"
-                                        className={styles['ev__hm-step']}
-                                        aria-label="Fewer questions"
-                                        disabled={Number.isNaN(runN) || runN <= 0}
-                                        onClick={() => setRunN((Number.isNaN(runN) ? 1 : runN) - 1)}
-                                      >
-                                        <Minus size={14} />
-                                      </button>
-                                      <input
-                                        type="number"
-                                        className={styles['ev__hm-input']}
-                                        min={0}
-                                        max={maxRunSamples}
-                                        aria-label="Questions per model"
-                                        value={displayNumInput(draft.runSamples)}
-                                        onChange={(e) => {
-                                          // An emptied field is held as NaN so it shows blank instead
-                                          // of snapping to 0; onBlur below (and launch) resolve it.
-                                          setRunN(parseNumInput(e.target.value));
-                                        }}
-                                        onBlur={() => {
-                                          if (Number.isNaN(draft.runSamples)) dispatch(setDraft({ runSamples: 0 }));
-                                        }}
-                                      />
-                                      <button
-                                        type="button"
-                                        className={styles['ev__hm-step']}
-                                        aria-label="More questions"
-                                        disabled={!Number.isNaN(runN) && runN >= maxRunSamples}
-                                        onClick={() => setRunN((Number.isNaN(runN) ? 0 : runN) + 1)}
-                                      >
-                                        <Plus size={14} />
-                                      </button>
-                                      <span className={styles['ev__hm-of']}>
-                                        of <b>{maxRunSamples.toLocaleString()}</b> per model
-                                      </span>
-                                    </div>
-                                  )}
-                                  <div className={styles['ev__hm-meter']}>
-                                    <i style={{ width: `${Math.round(runShare * 100)}%` }} />
-                                  </div>
-                                  {!isFull && runPresets.length > 0 && (
-                                    <div className={styles['ev__hm-presets']}>
-                                      {runPresets.map((n) => (
-                                        <button
-                                          key={n}
-                                          type="button"
-                                          className={`${styles['ev__hm-preset']} ${runN === n ? styles['ev__hm-preset--on'] : ''}`}
-                                          onClick={() => setRunN(n)}
-                                        >
-                                          {n}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-
-                                {/* Retest on wrong — Model and RAG always; Agent only with a framework */}
-                                {retestShown && (
-                                  <div className={styles['ev__hm-card']}>
-                                    <div className={styles['ev__hm-head']}>
-                                      <span className={styles['ev__hm-icon']}>
-                                        <RotateCw size={16} />
-                                      </span>
-                                      <div>
-                                        <p className={styles['ev__hm-title']}>Retest on wrong</p>
-                                        <p className={styles['ev__hm-sub']}>Re-grade a wrong answer before marking it failed.</p>
-                                      </div>
-                                    </div>
-                                    <div className={styles['ev__hm-presets']}>
-                                      <button
-                                        type="button"
-                                        className={`${styles['ev__hm-preset']} ${
-                                          !draft.retestOnWrong ? styles['ev__hm-preset--on'] : ''
-                                        }`}
-                                        onClick={() =>
-                                          dispatch(
-                                            setDraft({
-                                              retestOnWrong: false,
-                                              retestMaxRounds: DEFAULT_RETEST_ROUNDS,
-                                              retestVerifyMetric: null,
-                                            })
-                                          )
-                                        }
-                                      >
-                                        Off
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className={`${styles['ev__hm-preset']} ${
-                                          draft.retestOnWrong ? styles['ev__hm-preset--on'] : ''
-                                        }`}
-                                        onClick={() => dispatch(setDraft({ retestOnWrong: true }))}
-                                      >
-                                        On
-                                      </button>
-                                    </div>
-                                    {draft.retestOnWrong ? (
-                                      <>
-                                        <div className={styles['ev__hm-value']}>
-                                          <input
-                                            type="number"
-                                            className={styles['ev__hm-input']}
-                                            min={MIN_RETEST_ROUNDS}
-                                            max={MAX_RETEST_ROUNDS}
-                                            aria-label="Retest rounds at most"
-                                            value={displayNumInput(draft.retestMaxRounds)}
-                                            onChange={(e) => updateRetestMaxRounds(parseNumInput(e.target.value))}
-                                            onBlur={clampRetestMaxRoundsOnBlur}
-                                          />
-                                          <span className={styles['ev__hm-of']}>
-                                            rounds at most ({MIN_RETEST_ROUNDS} to {MAX_RETEST_ROUNDS})
-                                          </span>
-                                        </div>
-                                        <p className={styles['ev__hm-sub']}>Verify each retest with one metric</p>
-                                        <div className={styles['ev__hm-presets']}>
-                                          {metricsCatalog.map((name: string) => {
-                                            const on = draft.retestVerifyMetric === name;
-                                            return (
-                                              <button
-                                                key={name}
-                                                type="button"
-                                                className={`${styles['ev__hm-preset']} ${on ? styles['ev__hm-preset--on'] : ''}`}
-                                                aria-pressed={on}
-                                                onClick={() => dispatch(setDraft({ retestVerifyMetric: on ? null : name }))}
-                                              >
-                                                {name}
-                                              </button>
-                                            );
-                                          })}
-                                          {metricsCatalog.length === 0 && (
-                                            <p className={styles['ev__hm-sub']}>No metrics available to verify against.</p>
-                                          )}
-                                        </div>
-                                        {!draft.retestVerifyMetric && (
-                                          <p className={styles['ev__hm-err']}>Pick a verify metric.</p>
-                                        )}
-                                      </>
-                                    ) : (
-                                      <p className={styles['ev__hm-sub']}>Off: a wrong answer is marked failed straight away.</p>
-                                    )}
                                   </div>
                                 )}
                               </div>
@@ -4408,12 +4317,6 @@ export default function NewEvaluation() {
                                       <span>
                                         <b>{draft.metrics.length}</b> of {metricTotal} selected
                                       </span>
-                                      <button type="button" className={styles.ev__link} onClick={selectAllBuiltinMetrics}>
-                                        Select all
-                                      </button>
-                                      <button type="button" className={styles.ev__link} onClick={clearBuiltinMetrics}>
-                                        Clear
-                                      </button>
                                     </div>
                                   )}
                                 </div>
@@ -4461,54 +4364,76 @@ export default function NewEvaluation() {
                                       </button>
                                     </div>
 
-                                    <p className={styles['ev__hm-group']}>
-                                      Built-in <em>{builtinSelected} of {metricsCatalog.length}</em>
-                                    </p>
-                                    {metricsRefreshing ? (
-                                      <div
-                                        className={`${styles['ev__hm-metrics']} ${styles['ev__hm-metrics--compact']}`}
-                                        aria-busy="true"
-                                        aria-label="Loading metrics"
-                                      >
-                                        {Array.from({ length: SKELETON_CHIP_COUNT }).map((_, i) => (
-                                          <span key={i} className={styles['ev__skel-block']} style={{ height: 48, borderRadius: 12 }} />
-                                        ))}
+                                    {/* Built-in metrics: compact pills sized to their text. */}
+                                    <section className={styles['ev__hm-section']}>
+                                      <div className={styles['ev__hm-section-head']}>
+                                        <span className={styles['ev__hm-section-icon']}>
+                                          <Layers size={14} />
+                                        </span>
+                                        <p className={styles['ev__hm-section-title']}>Built-in metrics</p>
+                                        <span className={styles['ev__hm-count']}>
+                                          {builtinSelected} of {metricsCatalog.length}
+                                        </span>
+                                        <span className={styles['ev__hm-group-actions']}>
+                                          <button type="button" className={styles.ev__link} onClick={selectAllBuiltinMetrics}>
+                                            Select all
+                                          </button>
+                                          <button type="button" className={styles.ev__link} onClick={clearBuiltinMetrics}>
+                                            Clear
+                                          </button>
+                                        </span>
                                       </div>
-                                    ) : metricsCatalog.length === 0 ? (
-                                      <p className={styles['ev__hm-sub']}>No {scorerWord} available for this type.</p>
-                                    ) : filteredMetrics.length === 0 ? (
-                                      <p className={styles['ev__hm-sub']}>Nothing matches "{metricSearch}".</p>
-                                    ) : (
-                                      <div className={`${styles['ev__hm-metrics']} ${styles['ev__hm-metrics--compact']}`}>
-                                        {filteredMetrics.map((name: string) => {
-                                          const on = draft.metrics.includes(name);
-                                          return (
-                                            <button
-                                              key={name}
-                                              type="button"
-                                              role="checkbox"
-                                              aria-checked={on}
-                                              className={`${styles['ev__hm-metric']} ${on ? styles['ev__hm-metric--on'] : ''}`}
-                                              onClick={() => dispatch(setDraft({ metrics: toggle(draft.metrics, name) }))}
-                                            >
-                                              <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
-                                                <Check size={11} strokeWidth={3} />
-                                              </span>
-                                              <span style={{ minWidth: 0 }}>
-                                                <span className={styles['ev__hm-metric-name']}>{name}</span>
-                                              </span>
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                    )}
+                                      {metricsRefreshing ? (
+                                        <div className={styles['ev__hm-pills']} aria-busy="true" aria-label="Loading metrics">
+                                          {Array.from({ length: SKELETON_CHIP_COUNT }).map((_, i) => (
+                                            <span
+                                              key={i}
+                                              className={styles['ev__skel-block']}
+                                              style={{ height: 36, width: 90 + ((i * 37) % 90), borderRadius: 999 }}
+                                            />
+                                          ))}
+                                        </div>
+                                      ) : metricsCatalog.length === 0 ? (
+                                        <p className={styles['ev__hm-sub']}>No {scorerWord} available for this type.</p>
+                                      ) : filteredMetrics.length === 0 ? (
+                                        <p className={styles['ev__hm-sub']}>Nothing matches "{metricSearch}".</p>
+                                      ) : (
+                                        <div className={styles['ev__hm-pills']}>
+                                          {filteredMetrics.map((name: string) => {
+                                            const on = draft.metrics.includes(name);
+                                            return (
+                                              <button
+                                                key={name}
+                                                type="button"
+                                                role="checkbox"
+                                                aria-checked={on}
+                                                title={name}
+                                                className={`${styles['ev__hm-pill']} ${on ? styles['ev__hm-pill--on'] : ''}`}
+                                                onClick={() => dispatch(setDraft({ metrics: toggle(draft.metrics, name) }))}
+                                              >
+                                                <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
+                                                  <Check size={11} strokeWidth={3} />
+                                                </span>
+                                                <span className={styles['ev__hm-pill-name']}>{name}</span>
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </section>
 
                                     {/* Custom metrics: stored by id in draft.metrics, alongside
                                         the built-in names. Shown whenever the catalog has any. */}
                                     {customMetricsCatalog.length > 0 && (
-                                      <>
-                                        <p className={styles['ev__hm-group']}>
-                                          Custom <em>{customSelected} of {customMetricsForType.length}</em>
+                                      <section className={`${styles['ev__hm-section']} ${styles['ev__hm-section--custom']}`}>
+                                        <div className={styles['ev__hm-section-head']}>
+                                          <span className={styles['ev__hm-section-icon']}>
+                                            <Tag size={14} />
+                                          </span>
+                                          <p className={styles['ev__hm-section-title']}>Custom metrics</p>
+                                          <span className={styles['ev__hm-count']}>
+                                            {customSelected} of {customMetricsForType.length}
+                                          </span>
                                           <span className={styles['ev__hm-group-actions']}>
                                             <button type="button" className={styles.ev__link} onClick={selectAllCustomMetrics}>
                                               Select all
@@ -4517,7 +4442,7 @@ export default function NewEvaluation() {
                                               Clear
                                             </button>
                                           </span>
-                                        </p>
+                                        </div>
                                         {customMetricsForType.length === 0 ? (
                                           <p className={styles['ev__hm-sub']}>No custom metrics for this type.</p>
                                         ) : filteredCustomMetrics.length === 0 ? (
@@ -4557,13 +4482,100 @@ export default function NewEvaluation() {
                                             })}
                                           </div>
                                         )}
-                                      </>
+                                      </section>
                                     )}
 
                                     {metricsRequired && <p className={styles['ev__hm-err']}>Pick at least one metric.</p>}
                                   </>
                                 )}
                               </div>
+
+                              {/* Retest on wrong — Model and RAG always; Agent only with a framework */}
+                              {retestShown && (
+                                <div className={styles['ev__hm-card']}>
+                                  <div className={styles['ev__hm-head']}>
+                                    <span className={styles['ev__hm-icon']}>
+                                      <RotateCw size={16} />
+                                    </span>
+                                    <div>
+                                      <p className={styles['ev__hm-title']}>Retest on wrong</p>
+                                      <p className={styles['ev__hm-sub']}>Re-grade a wrong answer before marking it failed.</p>
+                                    </div>
+                                  </div>
+                                  <div className={styles['ev__hm-presets']}>
+                                    <button
+                                      type="button"
+                                      className={`${styles['ev__hm-preset']} ${
+                                        !draft.retestOnWrong ? styles['ev__hm-preset--on'] : ''
+                                      }`}
+                                      onClick={() =>
+                                        dispatch(
+                                          setDraft({
+                                            retestOnWrong: false,
+                                            retestMaxRounds: DEFAULT_RETEST_ROUNDS,
+                                            retestVerifyMetric: null,
+                                          })
+                                        )
+                                      }
+                                    >
+                                      Off
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`${styles['ev__hm-preset']} ${
+                                        draft.retestOnWrong ? styles['ev__hm-preset--on'] : ''
+                                      }`}
+                                      onClick={() => dispatch(setDraft({ retestOnWrong: true }))}
+                                    >
+                                      On
+                                    </button>
+                                  </div>
+                                  {draft.retestOnWrong ? (
+                                    <>
+                                      <div className={styles['ev__hm-value']}>
+                                        <input
+                                          type="number"
+                                          className={styles['ev__hm-input']}
+                                          min={MIN_RETEST_ROUNDS}
+                                          max={MAX_RETEST_ROUNDS}
+                                          aria-label="Retest rounds at most"
+                                          value={displayNumInput(draft.retestMaxRounds)}
+                                          onChange={(e) => updateRetestMaxRounds(parseNumInput(e.target.value))}
+                                          onBlur={clampRetestMaxRoundsOnBlur}
+                                        />
+                                        <span className={styles['ev__hm-of']}>
+                                          rounds at most ({MIN_RETEST_ROUNDS} to {MAX_RETEST_ROUNDS})
+                                        </span>
+                                      </div>
+                                      <p className={styles['ev__hm-sub']}>Verify each retest with one metric</p>
+                                      <div className={styles['ev__hm-presets']}>
+                                        {metricsCatalog.map((name: string) => {
+                                          const on = draft.retestVerifyMetric === name;
+                                          return (
+                                            <button
+                                              key={name}
+                                              type="button"
+                                              className={`${styles['ev__hm-preset']} ${on ? styles['ev__hm-preset--on'] : ''}`}
+                                              aria-pressed={on}
+                                              onClick={() => dispatch(setDraft({ retestVerifyMetric: on ? null : name }))}
+                                            >
+                                              {name}
+                                            </button>
+                                          );
+                                        })}
+                                        {metricsCatalog.length === 0 && (
+                                          <p className={styles['ev__hm-sub']}>No metrics available to verify against.</p>
+                                        )}
+                                      </div>
+                                      {!draft.retestVerifyMetric && (
+                                        <p className={styles['ev__hm-err']}>Pick a verify metric.</p>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <p className={styles['ev__hm-sub']}>Off: a wrong answer is marked failed straight away.</p>
+                                  )}
+                                </div>
+                              )}
 
                               {/* Instruction — optional; harness suites carry their own */}
                               <div className={styles['ev__hm-card']}>
@@ -5429,28 +5441,6 @@ export default function NewEvaluation() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -10655,37 +10645,86 @@ $ev-base-font: 0.8125rem;
     letter-spacing: 0.02em;
   }
 
-  // Model / RAG / Agent standard Metrics step reuses the cards above. Extras:
-  // a narrower metric grid for name-only built-in metrics, the search row,
-  // and the Built-in / Custom group labels inside the Metrics card.
-  &__hm-metrics--compact { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-  &__hm-metrics--compact &__hm-metric { padding: 11px 14px; align-items: center; }
-  &__hm-metrics--compact &__hm-check { margin-top: 0; }
+  // Model / RAG / Agent standard Metrics step reuses the cards above, one
+  // card per row. Extras: the search row, and the Built-in / Custom sections
+  // inside the Metrics card, each in its own tinted box with a header.
   &__hm-toolbar {
     display: flex;
     align-items: center;
     gap: 8px;
     .ev__sbar { flex: 1 1 auto; max-width: 420px; }
   }
-  &__hm-group {
+  &__hm-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+    border: 1px solid $line;
+    border-left: 3px solid $signal;
+    border-radius: 12px;
+    background: rgba($signal, 0.03);
+    &--custom { border-left-color: $stat-violet; background: rgba($stat-violet, 0.03); }
+  }
+  &__hm-section-head {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
-    margin-top: 2px;
-    font-size: 0.8462em;
+    padding-bottom: 10px;
+    border-bottom: 1px dashed $line;
+  }
+  &__hm-section-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    background: $card;
+    border: 1px solid $line;
+    color: $signal;
+  }
+  &__hm-section--custom &__hm-section-icon { color: $stat-violet; }
+  &__hm-section-title { font-size: 0.9615em; font-weight: 800; color: $ink; }
+  &__hm-count {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: $card;
+    border: 1px solid $line;
+    font-size: 0.7692em;
     font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: $ink-2;
-    em { font-style: normal; font-weight: 600; letter-spacing: 0; text-transform: none; color: $ink-3; }
   }
-  &__hm-group-actions {
-    margin-left: auto;
-    display: flex;
-    gap: 12px;
-    letter-spacing: 0;
-    text-transform: none;
+  &__hm-group-actions { margin-left: auto; display: flex; gap: 12px; }
+  // Built-in metrics: pills that size to their own text and wrap onto new
+  // lines; a name longer than the row breaks instead of spilling out.
+  &__hm-pills { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+  &__hm-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    max-width: 100%;
+    padding: 7px 14px 7px 10px;
+    border: 1.5px solid $line;
+    border-radius: 999px;
+    background: $card;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    &:hover { border-color: $ink-3; }
+    &--on, &--on:hover { border-color: $signal; background: $wash; }
+    .ev__hm-check { margin-top: 0; }
   }
+  &__hm-pill-name {
+    min-width: 0;
+    font-size: 0.9231em;
+    font-weight: 600;
+    color: $ink;
+    overflow-wrap: anywhere;
+  }
+  &__hm-pill--on &__hm-pill-name { color: $signal; }
+  &__hm-section &__hm-metric-name { overflow-wrap: anywhere; }
   &__hm-badge { display: inline-flex; align-items: center; gap: 4px; }
 
   @media (max-width: 1100px) {
