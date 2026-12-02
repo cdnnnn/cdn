@@ -3197,7 +3197,7 @@ export default function NewEvaluation() {
                             >
                               <span className={styles['ev__ty-choice-head']}>
                                 <span className={styles['ev__ty-choice-icon']}>
-                                  <Icon size={18} />
+                                  <Icon size={22} />
                                 </span>
                                 <span className={styles['ev__ty-choice-name']}>{o.label}</span>
                                 {o.disabled ? (
@@ -11245,7 +11245,23 @@ $ev-base-font: 0.8125rem;
   &__ty-choices--400 > * { flex: 0 0 auto; width: 400px; max-width: 100%; }
   &__ty-choices--350 > * { flex: 0 0 auto; width: 350px; max-width: 100%; }
   // Type step (Model / Agent / RAG): three equal columns
-  &__ty-choices--types { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  &__ty-choices--types {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  // Type cards: same design as the Agent setup choice cards, one size up
+  &__ty-choices--types &__ty-choice {
+    gap: 12px;
+    min-height: 168px;
+    padding: 22px 24px 24px;
+    border-radius: 16px;
+  }
+  &__ty-choices--types &__ty-choice-head { gap: 14px; }
+  &__ty-choices--types &__ty-choice-icon { width: 48px; height: 48px; border-radius: 13px; }
+  &__ty-choices--types &__ty-choice-name { font-size: 1.3846em; }
+  &__ty-choices--types &__ty-choice-desc { font-size: 1em; line-height: 1.55; }
+  &__ty-choices--types .ev__radio { width: 18px; height: 18px; }
+  &__ty-choices--types .ev__radio--on { border-width: 6px; }
   &__ty-choice--off { opacity: 0.55; cursor: not-allowed; }
   &__ty-choice {
     display: flex;
