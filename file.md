@@ -4190,12 +4190,6 @@ export default function NewEvaluation() {
                                 runSamples: Number.isNaN(v) ? NaN : Math.min(maxRunSamples, Math.max(0, v)),
                               })
                             );
-                          const runShare = isFull
-                            ? 1
-                            : maxRunSamples > 0 && !Number.isNaN(runN)
-                              ? Math.min(1, runN / maxRunSamples)
-                              : 0;
-                          const runPresets = Array.from(new Set([10, 25, 50, 100].filter((n) => n < maxRunSamples)));
                           const metricTotal = metricsCatalog.length + customMetricsForType.length;
                           const metricsRequired = metricTotal > 0 && draft.metrics.length === 0;
                           const builtinSelected = draft.metrics.filter((m) => !customMetricIdSet.has(m)).length;
@@ -4217,92 +4211,73 @@ export default function NewEvaluation() {
                                       </p>
                                     </div>
                                   </div>
-                                  <div className={styles['ev__hm-presets']}>
-                                    {[
-                                      { v: 'custom' as const, l: 'A sample' },
-                                      { v: 'full' as const, l: 'Every question' },
-                                    ].map((o) => (
-                                      <button
-                                        key={o.v}
-                                        type="button"
-                                        className={`${styles['ev__hm-preset']} ${
-                                          draft.runSamplesMode === o.v ? styles['ev__hm-preset--on'] : ''
-                                        }`}
-                                        onClick={() => dispatch(setDraft({ runSamplesMode: o.v }))}
-                                      >
-                                        {o.l}
-                                      </button>
-                                    ))}
-                                  </div>
-                                  {isFull ? (
-                                    <div className={styles['ev__hm-value']}>
-                                      <span className={styles['ev__hm-of']}>
-                                        All <b>{maxRunSamples.toLocaleString()}</b> questions in the suite will be used.
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div className={styles['ev__hm-value']}>
-                                      <button
-                                        type="button"
-                                        className={styles['ev__hm-step']}
-                                        aria-label="Fewer questions"
-                                        disabled={Number.isNaN(runN) || runN <= 0}
-                                        onClick={() => setRunN((Number.isNaN(runN) ? 1 : runN) - 1)}
-                                      >
-                                        <Minus size={14} />
-                                      </button>
-                                      <input
-                                        type="number"
-                                        className={styles['ev__hm-input']}
-                                        min={0}
-                                        max={maxRunSamples}
-                                        aria-label="Questions per model"
-                                        value={displayNumInput(draft.runSamples)}
-                                        onChange={(e) => {
-                                          // An emptied field is held as NaN so it shows blank instead
-                                          // of snapping to 0; onBlur below (and launch) resolve it.
-                                          setRunN(parseNumInput(e.target.value));
-                                        }}
-                                        onBlur={() => {
-                                          if (Number.isNaN(draft.runSamples)) dispatch(setDraft({ runSamples: 0 }));
-                                        }}
-                                      />
-                                      <button
-                                        type="button"
-                                        className={styles['ev__hm-step']}
-                                        aria-label="More questions"
-                                        disabled={!Number.isNaN(runN) && runN >= maxRunSamples}
-                                        onClick={() => setRunN((Number.isNaN(runN) ? 0 : runN) + 1)}
-                                      >
-                                        <Plus size={14} />
-                                      </button>
-                                      <span className={styles['ev__hm-of']}>
-                                        of <b>{maxRunSamples.toLocaleString()}</b> per model
-                                      </span>
-                                    </div>
-                                  )}
-                                  {/* Short usage bar with a percentage, so it stays a compact
-                                      indicator instead of stretching across a wide card. */}
-                                  <div className={styles['ev__hm-usage']}>
-                                    <div className={`${styles['ev__hm-meter']} ${styles['ev__hm-meter--short']}`}>
-                                      <i style={{ width: `${Math.round(runShare * 100)}%` }} />
-                                    </div>
-                                    <span>{Math.round(runShare * 100)}% of the suite</span>
-                                  </div>
-                                  {!isFull && runPresets.length > 0 && (
-                                    <div className={styles['ev__hm-presets']}>
-                                      {runPresets.map((n) => (
+                                  {/* Compact control row: mode toggle, then the stepper (sample) or
+                                      the full count (every question). */}
+                                  <div className={styles['ev__hm-qrow']}>
+                                    <div className={styles['ev__hm-seg']} role="radiogroup" aria-label="How many questions">
+                                      {[
+                                        { v: 'custom' as const, l: 'A sample' },
+                                        { v: 'full' as const, l: 'Every question' },
+                                      ].map((o) => (
                                         <button
-                                          key={n}
+                                          key={o.v}
                                           type="button"
-                                          className={`${styles['ev__hm-preset']} ${runN === n ? styles['ev__hm-preset--on'] : ''}`}
-                                          onClick={() => setRunN(n)}
+                                          role="radio"
+                                          aria-checked={draft.runSamplesMode === o.v}
+                                          className={`${styles['ev__hm-seg-btn']} ${
+                                            draft.runSamplesMode === o.v ? styles['ev__hm-seg-btn--on'] : ''
+                                          }`}
+                                          onClick={() => dispatch(setDraft({ runSamplesMode: o.v }))}
                                         >
-                                          {n}
+                                          {o.l}
                                         </button>
                                       ))}
                                     </div>
-                                  )}
+                                    {isFull ? (
+                                      <span className={styles['ev__hm-of']}>
+                                        All <b>{maxRunSamples.toLocaleString()}</b> questions
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <div className={styles['ev__hm-stepper']}>
+                                          <button
+                                            type="button"
+                                            aria-label="Fewer questions"
+                                            disabled={Number.isNaN(runN) || runN <= 0}
+                                            onClick={() => setRunN((Number.isNaN(runN) ? 1 : runN) - 1)}
+                                          >
+                                            <Minus size={13} />
+                                          </button>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={maxRunSamples}
+                                            aria-label="Questions per model"
+                                            value={displayNumInput(draft.runSamples)}
+                                            onChange={(e) => {
+                                              // An emptied field is held as NaN so it shows blank instead
+                                              // of snapping to 0; onBlur below (and launch) resolve it.
+                                              setRunN(parseNumInput(e.target.value));
+                                            }}
+                                            onBlur={() => {
+                                              if (Number.isNaN(draft.runSamples)) dispatch(setDraft({ runSamples: 0 }));
+                                            }}
+                                          />
+                                          <button
+                                            type="button"
+                                            aria-label="More questions"
+                                            disabled={!Number.isNaN(runN) && runN >= maxRunSamples}
+                                            onClick={() => setRunN((Number.isNaN(runN) ? 0 : runN) + 1)}
+                                          >
+                                            <Plus size={13} />
+                                          </button>
+                                        </div>
+                                        <span className={styles['ev__hm-of']}>
+                                          of <b>{maxRunSamples.toLocaleString()}</b> per model
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
                                 </div>
 
                                 {/* Instruction — optional; harness suites carry their own */}
@@ -5443,6 +5418,11 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
+
+
+
 
 
 
@@ -10739,17 +10719,68 @@ $ev-base-font: 0.8125rem;
   // the instruction textarea fills whatever is left in its card.
   &__hm-grid--stretch { align-items: stretch; }
   &__hm-grid--stretch &__instruction-textarea { flex: 1; min-height: 110px; }
-  // Questions to run: a short bar plus a percentage, instead of a bar that
-  // stretches across the whole (full-width) card.
-  &__hm-usage {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+  // Questions to run (Model / RAG / Agent): one compact row with a small
+  // segmented toggle, a joined −/input/+ stepper and the "of N" note.
+  &__hm-qrow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; }
+  &__hm-seg {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid $line;
+    border-radius: 9px;
+    background: $paper;
+  }
+  &__hm-seg-btn {
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    font: inherit;
     font-size: 0.8846em;
     font-weight: 600;
     color: $ink-2;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    &:hover { color: $ink; }
+    &--on, &--on:hover { background: $card; color: $signal; box-shadow: 0 1px 2px rgba($ink, 0.08); }
   }
-  &__hm-meter--short { flex: 0 1 240px; min-width: 120px; }
+  &__hm-stepper {
+    display: inline-flex;
+    align-items: stretch;
+    height: 34px;
+    border: 1px solid $line;
+    border-radius: 9px;
+    background: $card;
+    overflow: hidden;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    &:focus-within { border-color: $signal; box-shadow: 0 0 0 3px rgba($signal, 0.12); }
+    button {
+      width: 32px;
+      border: 0;
+      background: transparent;
+      color: $ink-2;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      &:hover:not(:disabled) { background: $wash; color: $signal; }
+      &:disabled { opacity: 0.35; cursor: not-allowed; }
+    }
+    input {
+      width: 64px;
+      border: 0;
+      border-left: 1px solid $line;
+      border-right: 1px solid $line;
+      background: transparent;
+      font-family: $display;
+      font-size: 1em;
+      font-weight: 800;
+      color: $ink;
+      text-align: center;
+      outline: none;
+      -moz-appearance: textfield;
+      &::-webkit-outer-spin-button, &::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    }
+  }
   &__hm-badge { display: inline-flex; align-items: center; gap: 4px; }
 
   @media (max-width: 1100px) {
