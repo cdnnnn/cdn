@@ -4175,9 +4175,9 @@ export default function NewEvaluation() {
                     <div className={`${styles.ev__form} ${styles['ev__form--scroll']}`}>
                       {/* Model / RAG / Agent standard benchmark Metrics step —
                           same card layout as the harness Metrics step below:
-                          one full-width card per row, in this order: Questions to
-                          run, Metrics (Built-in and Custom as separate sections),
-                          Retest on wrong, Instruction. Same fields and draft values
+                          Questions to run and Instruction side by side in the first
+                          row, then full-width Metrics (Built-in and Custom as separate
+                          sections) and Retest on wrong. Same fields and draft values
                           as before; only the markup changed. */}
                       {!isHarness &&
                         (() => {
@@ -4202,105 +4202,142 @@ export default function NewEvaluation() {
                           const customSelected = draft.metrics.length - builtinSelected;
                           return (
                             <div className={styles.ev__hm}>
-                              {/* How much to run */}
-                              <div className={styles['ev__hm-card']}>
-                                <div className={styles['ev__hm-head']}>
-                                  <span className={styles['ev__hm-icon']}>
-                                    <LayoutGrid size={16} />
-                                  </span>
-                                  <div>
-                                    <p className={styles['ev__hm-title']}>Questions to run</p>
-                                    <p className={styles['ev__hm-sub']}>
-                                      Questions taken from the suite, for every model. Sent as run_samples.
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className={styles['ev__hm-presets']}>
-                                  {[
-                                    { v: 'custom' as const, l: 'A sample' },
-                                    { v: 'full' as const, l: 'Every question' },
-                                  ].map((o) => (
-                                    <button
-                                      key={o.v}
-                                      type="button"
-                                      className={`${styles['ev__hm-preset']} ${
-                                        draft.runSamplesMode === o.v ? styles['ev__hm-preset--on'] : ''
-                                      }`}
-                                      onClick={() => dispatch(setDraft({ runSamplesMode: o.v }))}
-                                    >
-                                      {o.l}
-                                    </button>
-                                  ))}
-                                </div>
-                                {isFull ? (
-                                  <div className={styles['ev__hm-value']}>
-                                    <span className={styles['ev__hm-of']}>
-                                      All <b>{maxRunSamples.toLocaleString()}</b> questions in the suite will be used.
+                              {/* Row 1: Questions to run and Instruction side by side (stacks under 1100px). */}
+                              <div className={`${styles['ev__hm-grid']} ${styles['ev__hm-grid--stretch']}`}>
+                                {/* How much to run */}
+                                <div className={styles['ev__hm-card']}>
+                                  <div className={styles['ev__hm-head']}>
+                                    <span className={styles['ev__hm-icon']}>
+                                      <LayoutGrid size={16} />
                                     </span>
+                                    <div>
+                                      <p className={styles['ev__hm-title']}>Questions to run</p>
+                                      <p className={styles['ev__hm-sub']}>
+                                        Questions taken from the suite, for every model. Sent as run_samples.
+                                      </p>
+                                    </div>
                                   </div>
-                                ) : (
-                                  <div className={styles['ev__hm-value']}>
-                                    <button
-                                      type="button"
-                                      className={styles['ev__hm-step']}
-                                      aria-label="Fewer questions"
-                                      disabled={Number.isNaN(runN) || runN <= 0}
-                                      onClick={() => setRunN((Number.isNaN(runN) ? 1 : runN) - 1)}
-                                    >
-                                      <Minus size={14} />
-                                    </button>
-                                    <input
-                                      type="number"
-                                      className={styles['ev__hm-input']}
-                                      min={0}
-                                      max={maxRunSamples}
-                                      aria-label="Questions per model"
-                                      value={displayNumInput(draft.runSamples)}
-                                      onChange={(e) => {
-                                        // An emptied field is held as NaN so it shows blank instead
-                                        // of snapping to 0; onBlur below (and launch) resolve it.
-                                        setRunN(parseNumInput(e.target.value));
-                                      }}
-                                      onBlur={() => {
-                                        if (Number.isNaN(draft.runSamples)) dispatch(setDraft({ runSamples: 0 }));
-                                      }}
-                                    />
-                                    <button
-                                      type="button"
-                                      className={styles['ev__hm-step']}
-                                      aria-label="More questions"
-                                      disabled={!Number.isNaN(runN) && runN >= maxRunSamples}
-                                      onClick={() => setRunN((Number.isNaN(runN) ? 0 : runN) + 1)}
-                                    >
-                                      <Plus size={14} />
-                                    </button>
-                                    <span className={styles['ev__hm-of']}>
-                                      of <b>{maxRunSamples.toLocaleString()}</b> per model
-                                    </span>
-                                  </div>
-                                )}
-                                {/* Short usage bar with a percentage, so it stays a compact
-                                    indicator instead of stretching across a wide card. */}
-                                <div className={styles['ev__hm-usage']}>
-                                  <div className={`${styles['ev__hm-meter']} ${styles['ev__hm-meter--short']}`}>
-                                    <i style={{ width: `${Math.round(runShare * 100)}%` }} />
-                                  </div>
-                                  <span>{Math.round(runShare * 100)}% of the suite</span>
-                                </div>
-                                {!isFull && runPresets.length > 0 && (
                                   <div className={styles['ev__hm-presets']}>
-                                    {runPresets.map((n) => (
+                                    {[
+                                      { v: 'custom' as const, l: 'A sample' },
+                                      { v: 'full' as const, l: 'Every question' },
+                                    ].map((o) => (
                                       <button
-                                        key={n}
+                                        key={o.v}
                                         type="button"
-                                        className={`${styles['ev__hm-preset']} ${runN === n ? styles['ev__hm-preset--on'] : ''}`}
-                                        onClick={() => setRunN(n)}
+                                        className={`${styles['ev__hm-preset']} ${
+                                          draft.runSamplesMode === o.v ? styles['ev__hm-preset--on'] : ''
+                                        }`}
+                                        onClick={() => dispatch(setDraft({ runSamplesMode: o.v }))}
                                       >
-                                        {n}
+                                        {o.l}
                                       </button>
                                     ))}
                                   </div>
-                                )}
+                                  {isFull ? (
+                                    <div className={styles['ev__hm-value']}>
+                                      <span className={styles['ev__hm-of']}>
+                                        All <b>{maxRunSamples.toLocaleString()}</b> questions in the suite will be used.
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <div className={styles['ev__hm-value']}>
+                                      <button
+                                        type="button"
+                                        className={styles['ev__hm-step']}
+                                        aria-label="Fewer questions"
+                                        disabled={Number.isNaN(runN) || runN <= 0}
+                                        onClick={() => setRunN((Number.isNaN(runN) ? 1 : runN) - 1)}
+                                      >
+                                        <Minus size={14} />
+                                      </button>
+                                      <input
+                                        type="number"
+                                        className={styles['ev__hm-input']}
+                                        min={0}
+                                        max={maxRunSamples}
+                                        aria-label="Questions per model"
+                                        value={displayNumInput(draft.runSamples)}
+                                        onChange={(e) => {
+                                          // An emptied field is held as NaN so it shows blank instead
+                                          // of snapping to 0; onBlur below (and launch) resolve it.
+                                          setRunN(parseNumInput(e.target.value));
+                                        }}
+                                        onBlur={() => {
+                                          if (Number.isNaN(draft.runSamples)) dispatch(setDraft({ runSamples: 0 }));
+                                        }}
+                                      />
+                                      <button
+                                        type="button"
+                                        className={styles['ev__hm-step']}
+                                        aria-label="More questions"
+                                        disabled={!Number.isNaN(runN) && runN >= maxRunSamples}
+                                        onClick={() => setRunN((Number.isNaN(runN) ? 0 : runN) + 1)}
+                                      >
+                                        <Plus size={14} />
+                                      </button>
+                                      <span className={styles['ev__hm-of']}>
+                                        of <b>{maxRunSamples.toLocaleString()}</b> per model
+                                      </span>
+                                    </div>
+                                  )}
+                                  {/* Short usage bar with a percentage, so it stays a compact
+                                      indicator instead of stretching across a wide card. */}
+                                  <div className={styles['ev__hm-usage']}>
+                                    <div className={`${styles['ev__hm-meter']} ${styles['ev__hm-meter--short']}`}>
+                                      <i style={{ width: `${Math.round(runShare * 100)}%` }} />
+                                    </div>
+                                    <span>{Math.round(runShare * 100)}% of the suite</span>
+                                  </div>
+                                  {!isFull && runPresets.length > 0 && (
+                                    <div className={styles['ev__hm-presets']}>
+                                      {runPresets.map((n) => (
+                                        <button
+                                          key={n}
+                                          type="button"
+                                          className={`${styles['ev__hm-preset']} ${runN === n ? styles['ev__hm-preset--on'] : ''}`}
+                                          onClick={() => setRunN(n)}
+                                        >
+                                          {n}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Instruction — optional; harness suites carry their own */}
+                                <div className={styles['ev__hm-card']}>
+                                  <div className={styles['ev__hm-head']}>
+                                    <span className={styles['ev__hm-icon']}>
+                                      <FileText size={16} />
+                                    </span>
+                                    <div>
+                                      <p className={styles['ev__hm-title']}>Instruction</p>
+                                      <p className={styles['ev__hm-sub']}>
+                                        Optional. Extra context for how the models should approach this run.
+                                      </p>
+                                    </div>
+                                    <div className={styles['ev__hm-head-side']}>
+                                      <button
+                                        type="button"
+                                        className={styles.ev__link}
+                                        onClick={generateInstruction}
+                                        disabled={instructionGenerating || !draft.dataset || draft.models.length === 0}
+                                        title="Generate a default instruction from a sample of this dataset"
+                                      >
+                                        {instructionGenerating ? 'Generating…' : 'Generate a draft'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <textarea
+                                    className={styles['ev__instruction-textarea']}
+                                    placeholder="Describe how the models should approach this evaluation, or generate a draft to edit."
+                                    value={draft.instruction}
+                                    onChange={(e) => dispatch(setDraft({ instruction: e.target.value }))}
+                                    rows={4}
+                                  />
+                                  {instructionError && <p className={styles['ev__hm-err']}>{instructionError}</p>}
+                                </div>
                               </div>
 
                               {/* Metrics (built-in + custom) */}
@@ -4575,40 +4612,6 @@ export default function NewEvaluation() {
                                   )}
                                 </div>
                               )}
-
-                              {/* Instruction — optional; harness suites carry their own */}
-                              <div className={styles['ev__hm-card']}>
-                                <div className={styles['ev__hm-head']}>
-                                  <span className={styles['ev__hm-icon']}>
-                                    <FileText size={16} />
-                                  </span>
-                                  <div>
-                                    <p className={styles['ev__hm-title']}>Instruction</p>
-                                    <p className={styles['ev__hm-sub']}>
-                                      Optional. Extra context for how the models should approach this run.
-                                    </p>
-                                  </div>
-                                  <div className={styles['ev__hm-head-side']}>
-                                    <button
-                                      type="button"
-                                      className={styles.ev__link}
-                                      onClick={generateInstruction}
-                                      disabled={instructionGenerating || !draft.dataset || draft.models.length === 0}
-                                      title="Generate a default instruction from a sample of this dataset"
-                                    >
-                                      {instructionGenerating ? 'Generating…' : 'Generate a draft'}
-                                    </button>
-                                  </div>
-                                </div>
-                                <textarea
-                                  className={styles['ev__instruction-textarea']}
-                                  placeholder="Describe how the models should approach this evaluation, or generate a draft to edit."
-                                  value={draft.instruction}
-                                  onChange={(e) => dispatch(setDraft({ instruction: e.target.value }))}
-                                  rows={4}
-                                />
-                                {instructionError && <p className={styles['ev__hm-err']}>{instructionError}</p>}
-                              </div>
                             </div>
                           );
                         })()}
@@ -5440,9 +5443,6 @@ export default function NewEvaluation() {
     </div>
   );
 }
-
-
-
 
 
 
@@ -10735,6 +10735,10 @@ $ev-base-font: 0.8125rem;
   }
   &__hm-pill--on &__hm-pill-name { color: $signal; }
   &__hm-pill-judge { flex-shrink: 0; color: $stat-violet; }
+  // Questions to run | Instruction row: both cards take the row's height and
+  // the instruction textarea fills whatever is left in its card.
+  &__hm-grid--stretch { align-items: stretch; }
+  &__hm-grid--stretch &__instruction-textarea { flex: 1; min-height: 110px; }
   // Questions to run: a short bar plus a percentage, instead of a bar that
   // stretches across the whole (full-width) card.
   &__hm-usage {
