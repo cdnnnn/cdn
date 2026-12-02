@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Cpu, ListChecks, Loader2, Rows3 } from 'lucide-react';
+import { Activity, Cpu, Layers, ListChecks, Loader2, RotateCcw, Rows3, Workflow, Wrench } from 'lucide-react';
 import { harnessResultsApi } from '../../api/endpoints/harnessResults';
 import type { HarborRunsResponse } from '../../api/endpoints/harnessResults';
 import { formatDate, isDateField } from '../../utils/formatDate';
@@ -135,6 +135,12 @@ const DIMENSIONS: { key: string; title: string; counters: string[] }[] = [
   },
   { key: 'orchestration_score', title: 'Orchestration', counters: ['orchestration_steps', 'orchestration_replans'] },
 ];
+// Small icon per dimension card (decoration only).
+const DIM_ICONS: Record<string, typeof Wrench> = {
+  tool_integration_score: Wrench,
+  context_management_score: Layers,
+  orchestration_score: Workflow,
+};
 // Fields shown with a thin bar: score-like values between 0 and 1, drawn at
 // exactly that width.
 const BAR_FIELDS = new Set(['mean_reward', 'pass_rate', 'reward', 'tool_integration_score', 'context_management_score', 'orchestration_score']);
@@ -448,9 +454,17 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                   <div className={styles['hs__md-dims']}>
                     {DIMENSIONS.map((x) => (
                       <section key={x.key} className={styles['hs__md-dim']}>
-                        <p className={styles['hs__md-dim-title']} title={x.key}>
-                          {x.title}
-                        </p>
+                        <div className={styles['hs__md-dim-head']}>
+                          <span className={styles['hs__md-icon']} aria-hidden>
+                            {(() => {
+                              const Icon = DIM_ICONS[x.key] ?? Activity;
+                              return <Icon size={15} strokeWidth={2} />;
+                            })()}
+                          </span>
+                          <p className={styles['hs__md-dim-title']} title={x.key}>
+                            {x.title}
+                          </p>
+                        </div>
                         <b className={styles['hs__md-dim-score']} title={x.key}>
                           {raw(d?.[x.key])}
                         </b>
@@ -483,6 +497,7 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                   )}
                   <div className={styles['hs__md-block']}>
                     <p className={styles['hs__md-block-title']} title="dimension_details">
+                      <Activity size={13} strokeWidth={2.2} aria-hidden />
                       Dimension Details{detObj ? '' : `: ${raw(det)}`}
                     </p>
                     {detObj && <div className={styles['hs__md-tiles']}>{detailFields.map((f) => tile(f, detObj?.[f]))}</div>}
@@ -490,6 +505,7 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
                   {detObj && (
                     <div className={styles['hs__md-block']}>
                       <p className={styles['hs__md-block-title']} title="dimension_details.recovery">
+                        <RotateCcw size={13} strokeWidth={2.2} aria-hidden />
                         Recovery{recObj ? '' : `: ${raw(rec)}`}
                       </p>
                       {recObj && <div className={styles['hs__md-tiles']}>{recoveryFields.map((f) => tile(f, recObj?.[f]))}</div>}
@@ -504,12 +520,6 @@ export default function HarnessScorecard({ evaluationId, reloadKey = 0 }: Props)
     </div>
   );
 }
-
-
-
-
-
-
 
 
 
@@ -1192,6 +1202,100 @@ $display: $font-display;
   }
   @media (max-width: 640px) {
     &__md-dims, &__md-tiles { grid-template-columns: 1fr; }
+  }
+}
+// ---- Dimension Results polish (depth, icons, reward hero, hover) --------
+.hs {
+  // panel: soft depth, a faint accent wash behind the header
+  &__md-panel {
+    padding: 0 0 22px;
+    gap: 20px;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba($ink, 0.04), 0 18px 40px -28px rgba($ink, 0.35);
+    > *:not(.hs__md-head) { margin-left: 22px; margin-right: 22px; }
+  }
+  &__md-head {
+    align-items: center;
+    padding: 22px 22px 20px;
+    border-bottom: 1px solid $line;
+    background:
+      radial-gradient(120% 140% at 100% 0%, rgba($signal, 0.07) 0%, rgba($signal, 0) 55%),
+      linear-gradient(180deg, $paper 0%, $card 100%);
+  }
+  &__md-eyebrow { display: inline-flex; align-items: center; gap: 6px; }
+  &__md-eyebrow::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: $signal; }
+
+  // reward hero: a small raised card
+  &__md-reward {
+    align-items: stretch;
+    gap: 8px;
+    min-width: 168px;
+    padding: 12px 16px 14px;
+    border: 1px solid $line;
+    border-radius: 12px;
+    background: $card;
+    box-shadow: 0 1px 2px rgba($ink, 0.05), 0 8px 18px -14px rgba($signal, 0.45);
+    .hs__key { font-size: 0.7692em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: $ink-3; }
+    b { font-size: 2em; letter-spacing: -0.02em; }
+    .hs__val-bar { width: 100%; height: 5px; }
+  }
+
+  // cards: lift slightly on hover
+  &__md-dim,
+  &__md-tile {
+    box-shadow: 0 1px 2px rgba($ink, 0.03);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+    &:hover {
+      border-color: rgba($signal, 0.28);
+      box-shadow: 0 1px 2px rgba($ink, 0.04), 0 10px 22px -16px rgba($ink, 0.35);
+      transform: translateY(-1px);
+    }
+  }
+  &__md-tile { background: linear-gradient(180deg, $card 0%, $paper 100%); }
+
+  // dimension card head: icon tile + title
+  &__md-dim { gap: 12px; padding: 16px 18px; }
+  &__md-dim-head { display: flex; align-items: center; gap: 10px; }
+  &__md-icon {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: $wash;
+    color: $signal;
+    box-shadow: inset 0 0 0 1px rgba($signal, 0.12);
+  }
+  &__md-dim-score { font-size: 1.8462em; letter-spacing: -0.02em; }
+  &__md-bar { height: 5px; }
+  &__md-dim-list > div {
+    margin: 0 -8px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    transition: background 0.12s ease;
+    &:hover { background: $paper; }
+  }
+
+  // block titles with a small icon and a hairline rule
+  &__md-block-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    svg { color: $signal; }
+    &::after { content: ''; flex: 1; height: 1px; background: $line-2; margin-left: 4px; }
+  }
+
+  // trial list: a little more air and a softer selected state
+  &__md-list { padding: 8px; gap: 6px; box-shadow: inset 0 1px 2px rgba($ink, 0.03); }
+  &__md-item { padding: 10px 12px 10px 14px; }
+  &__md-item--on, &__md-item--on:hover { box-shadow: inset 3px 0 0 $signal, 0 6px 16px -12px rgba($ink, 0.45); }
+  &__md-item-reward { padding: 2px 7px; border-radius: 6px; background: $line-2; }
+  &__md-item--on &__md-item-reward { background: $wash; color: $signal; }
+
+  @media (prefers-reduced-motion: reduce) {
+    &__md-dim, &__md-tile { transition: none; &:hover { transform: none; } }
   }
 }
 // runs table: values read left to right next to their labels
