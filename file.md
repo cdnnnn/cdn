@@ -3869,7 +3869,7 @@ export default function NewEvaluation() {
                               }
 
                               return (
-                                <div className={styles.ev__slist}>
+                                <div className={`${styles.ev__slist} ${isHarness ? styles['ev__slist--harness'] : ''}`}>
                                   {filteredDatasets.map((d) => {
                                     const on = isSuiteOn(d.id);
                                     const isCustom = d?.dataset_type === 'custom';
@@ -3911,7 +3911,7 @@ export default function NewEvaluation() {
                                             <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
                                           )}
                                           <span className={styles['ev__srow-icon']}>
-                                            <Database size={15} />
+                                            <Database size={isHarness ? 20 : 15} />
                                           </span>
                                           <span className={styles['ev__srow-name']} title={d.name || 'Untitled dataset'}>
                                             {d.name || 'Untitled dataset'}
@@ -3964,14 +3964,14 @@ export default function NewEvaluation() {
                                           <div className={styles['ev__srow-subs']}>
                                             <span className={styles['ev__srow-k']}>{isHarness ? 'Task categories' : 'Subgroups'}</span>
                                             <div className={styles['ev__srow-chips']}>
-                                              {subgroups.slice(0, 3).map((g) => (
+                                              {subgroups.slice(0, isHarness ? 6 : 3).map((g) => (
                                                 <span key={g} className={styles.ev__cap}>
                                                   {g}
                                                 </span>
                                               ))}
-                                              {subgroups.length > 3 && (
-                                                <span className={styles.ev__cap} title={subgroups.slice(3).join(', ')}>
-                                                  +{subgroups.length - 3} more
+                                              {subgroups.length > (isHarness ? 6 : 3) && (
+                                                <span className={styles.ev__cap} title={subgroups.slice(isHarness ? 6 : 3).join(', ')}>
+                                                  +{subgroups.length - (isHarness ? 6 : 3)} more
                                                 </span>
                                               )}
                                             </div>
@@ -4029,133 +4029,199 @@ export default function NewEvaluation() {
                           </div>
 
                           {/* Harness: "Task categories" rail for the selected suite
-                              (BFCL v4's bfcl-*-* categories), all ticked by default. */}
-                          {isHarness && (
-                          <aside className={styles.ev__rail}>
-                            <div className={styles['ev__rail-head']}>
-                              <div className={styles['ev__rail-head-row']}>
-                                <p className={styles['ev__rail-title']}>
-                                  <Layers size={13} /> Task categories
-                                </p>
-                                {harnessCategories.length > 0 && (
-                                  <div className={styles['ev__rail-actions']}>
-                                    <button
-                                      type="button"
-                                      className={styles.ev__link}
-                                      onClick={() => dispatch(setDraft({ subgroup: harnessCategories }))}
-                                    >
-                                      Select all
-                                    </button>
-                                    <button type="button" className={styles.ev__link} onClick={clearAllSubgroups}>
-                                      Unselect all
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                              <p className={styles['ev__rail-sub']}>
-                                {selectedHarnessSuites.length === 0
-                                  ? 'Select BFCL v4 to see its task categories.'
-                                  : harnessCategories.length > 0
-                                    ? `${harnessCategories.length} categories, ${selectedHarnessSuites
-                                        .reduce((n, s) => n + (s.question_count ?? 0), 0)
-                                        .toLocaleString()} tasks. All are selected by default — narrow as needed.`
-                                    : `Task categories of "${selectedHarnessSuites.map((s) => s.name).join(', ')}".`}
-                              </p>
-                            </div>
-                            <div className={styles['ev__rail-scroll']}>
-                              {selectedHarnessSuites.length === 0 && (
-                                <p className={styles['ev__rail-empty']}>No suite selected yet.</p>
-                              )}
-                              {harnessCatsLoading && <p className={styles['ev__rail-empty']}>Loading task categories…</p>}
-                              {harnessCatErrors.map((s) => (
-                                <div key={s.id}>
-                                  <p className={styles.ev__error}>
-                                    {s.name}: {harnessCatLoad[s.id]?.error}
-                                  </p>
-                                  <button type="button" className={styles.ev__link} onClick={() => loadHarnessCategories(s)}>
-                                    Retry
-                                  </button>
-                                </div>
-                              ))}
-                              {selectedHarnessSuites.length > 0 &&
-                                !harnessCatsLoading &&
-                                harnessCatErrors.length === 0 &&
-                                harnessCategories.length === 0 && (
-                                  <p className={styles['ev__rail-empty']}>This suite has no task categories.</p>
-                                )}
-                              {harnessCategories.map((cat) => {
-                                const on = draft.subgroup.includes(cat);
-                                return (
-                                  <button
-                                    key={cat}
-                                    type="button"
-                                    className={`${styles['ev__check-row']} ${on ? styles['ev__check-row--on'] : ''}`}
-                                    onClick={() => dispatch(setDraft({ subgroup: toggle(draft.subgroup, cat) }))}
-                                  >
-                                    <span className={`${styles.ev__check} ${on ? styles['ev__check--on'] : ''}`}>
-                                      {on && <Check size={11} strokeWidth={3} />}
-                                    </span>
-                                    <span className={styles['ev__check-label']}>{cat}</span>
-                                    {harnessTaskCounts[cat] !== undefined && (
-                                      <span style={{ marginLeft: 'auto', opacity: 0.7, fontVariantNumeric: 'tabular-nums' }}>
-                                        {harnessTaskCounts[cat].toLocaleString()}
+                              (BFCL v4's bfcl-*-* categories), all ticked by default.
+                              Card-style header with a selected count, tasks total
+                              and a progress bar; each category is a row card with a
+                              check, its name, a bar showing its share of the tasks,
+                              and its task count. */}
+                          {isHarness &&
+                            (() => {
+                              const selectedCats = harnessCategories.filter((c) => draft.subgroup.includes(c));
+                              const totalTasks = harnessCategories.reduce((n, c) => n + (harnessTaskCounts[c] ?? 0), 0);
+                              const selectedTasks = selectedCats.reduce((n, c) => n + (harnessTaskCounts[c] ?? 0), 0);
+                              const maxTasks = Math.max(1, ...harnessCategories.map((c) => harnessTaskCounts[c] ?? 0));
+                              const share = harnessCategories.length > 0 ? selectedCats.length / harnessCategories.length : 0;
+                              return (
+                                <aside className={`${styles.ev__rail} ${styles.ev__cat}`}>
+                                  <div className={styles['ev__cat-head']}>
+                                    <div className={styles['ev__hm-head']}>
+                                      <span className={styles['ev__hm-icon']}>
+                                        <Layers size={16} />
                                       </span>
+                                      <div>
+                                        <p className={styles['ev__hm-title']}>Task categories</p>
+                                        <p className={styles['ev__hm-sub']}>
+                                          {selectedHarnessSuites.length === 0
+                                            ? 'Select BFCL v4 to see its task categories.'
+                                            : harnessCategories.length > 0
+                                              ? 'All are selected by default. Narrow as needed.'
+                                              : `Task categories of "${selectedHarnessSuites.map((s) => s.name).join(', ')}".`}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    {harnessCategories.length > 0 && (
+                                      <>
+                                        <div className={styles['ev__cat-summary']}>
+                                          <span className={styles['ev__cat-stat']}>
+                                            <b>{selectedCats.length}</b> of {harnessCategories.length} categories
+                                          </span>
+                                          {totalTasks > 0 && (
+                                            <span className={styles['ev__cat-stat']}>
+                                              <b>{selectedTasks.toLocaleString()}</b> of {totalTasks.toLocaleString()} tasks
+                                            </span>
+                                          )}
+                                          <span className={styles['ev__hm-group-actions']}>
+                                            <button
+                                              type="button"
+                                              className={styles.ev__link}
+                                              onClick={() => dispatch(setDraft({ subgroup: harnessCategories }))}
+                                            >
+                                              Select all
+                                            </button>
+                                            <button type="button" className={styles.ev__link} onClick={clearAllSubgroups}>
+                                              Clear
+                                            </button>
+                                          </span>
+                                        </div>
+                                        <div className={styles['ev__hm-meter']}>
+                                          <i style={{ width: `${Math.round(share * 100)}%` }} />
+                                        </div>
+                                      </>
                                     )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </aside>
-                          )}
-                          {!isHarness && (
-                          <aside className={styles.ev__rail}>
-                            <div className={styles['ev__rail-head']}>
-                              <div className={styles['ev__rail-head-row']}>
-                                <p className={styles['ev__rail-title']}>
-                                  <Layers size={13} /> Subgroups
-                                </p>
-                                {suite && (suite as any).dataset_categories?.length > 0 && (
-                                  <div className={styles['ev__rail-actions']}>
-                                    <button type="button" className={styles.ev__link} onClick={selectAllSubgroups}>
-                                      Select all
-                                    </button>
-                                    <button type="button" className={styles.ev__link} onClick={clearAllSubgroups}>
-                                      Unselect all
-                                    </button>
                                   </div>
-                                )}
-                              </div>
-                              <p className={styles['ev__rail-sub']}>
-                                {suite
-                                  ? `All of "${suite.name}"'s categories are selected by default — narrow as needed.`
-                                  : 'Select a suite to see its subgroups.'}
-                              </p>
-                            </div>
-                            <div className={styles['ev__rail-scroll']}>
-                              {!suite && <p className={styles['ev__rail-empty']}>No suite selected yet.</p>}
-                              {suite && (suite as any).dataset_categories?.length === 0 && (
-                                <p className={styles['ev__rail-empty']}>This suite has no subgroups.</p>
-                              )}
-                              {suite &&
-                                ((suite as any).dataset_categories ?? []).map((cat: string) => {
-                                  const on = draft.subgroup.includes(cat);
-                                  return (
-                                    <button
-                                      key={cat}
-                                      type="button"
-                                      className={`${styles['ev__check-row']} ${on ? styles['ev__check-row--on'] : ''}`}
-                                      onClick={() => dispatch(setDraft({ subgroup: toggle(draft.subgroup, cat) }))}
-                                    >
-                                      <span className={`${styles.ev__check} ${on ? styles['ev__check--on'] : ''}`}>
-                                        {on && <Check size={11} strokeWidth={3} />}
+                                  <div className={`${styles['ev__rail-scroll']} ${styles['ev__cat-list']}`}>
+                                    {selectedHarnessSuites.length === 0 && (
+                                      <p className={styles['ev__rail-empty']}>No suite selected yet.</p>
+                                    )}
+                                    {harnessCatsLoading && <p className={styles['ev__rail-empty']}>Loading task categories…</p>}
+                                    {harnessCatErrors.map((s) => (
+                                      <div key={s.id}>
+                                        <p className={styles.ev__error}>
+                                          {s.name}: {harnessCatLoad[s.id]?.error}
+                                        </p>
+                                        <button type="button" className={styles.ev__link} onClick={() => loadHarnessCategories(s)}>
+                                          Retry
+                                        </button>
+                                      </div>
+                                    ))}
+                                    {selectedHarnessSuites.length > 0 &&
+                                      !harnessCatsLoading &&
+                                      harnessCatErrors.length === 0 &&
+                                      harnessCategories.length === 0 && (
+                                        <p className={styles['ev__rail-empty']}>This suite has no task categories.</p>
+                                      )}
+                                    {harnessCategories.map((cat) => {
+                                      const on = draft.subgroup.includes(cat);
+                                      const n = harnessTaskCounts[cat];
+                                      return (
+                                        <button
+                                          key={cat}
+                                          type="button"
+                                          role="checkbox"
+                                          aria-checked={on}
+                                          className={`${styles['ev__cat-item']} ${on ? styles['ev__cat-item--on'] : ''}`}
+                                          onClick={() => dispatch(setDraft({ subgroup: toggle(draft.subgroup, cat) }))}
+                                        >
+                                          <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
+                                            <Check size={11} strokeWidth={3} />
+                                          </span>
+                                          <span className={styles['ev__cat-main']}>
+                                            <span className={styles['ev__cat-name']} title={cat}>
+                                              {cat}
+                                            </span>
+                                            {n !== undefined && (
+                                              <span className={styles['ev__cat-bar']}>
+                                                <i style={{ width: `${Math.max(4, Math.round((n / maxTasks) * 100))}%` }} />
+                                              </span>
+                                            )}
+                                          </span>
+                                          {n !== undefined && (
+                                            <span className={styles['ev__cat-num']}>
+                                              {n.toLocaleString()}
+                                              <small>tasks</small>
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </aside>
+                              );
+                            })()}
+                          {!isHarness &&
+                            (() => {
+                              const cats: string[] = (suite as any)?.dataset_categories ?? [];
+                              const selectedCount = cats.filter((c) => draft.subgroup.includes(c)).length;
+                              const share = cats.length > 0 ? selectedCount / cats.length : 0;
+                              return (
+                                <aside className={`${styles.ev__rail} ${styles.ev__cat}`}>
+                                  <div className={styles['ev__cat-head']}>
+                                    <div className={styles['ev__hm-head']}>
+                                      <span className={styles['ev__hm-icon']}>
+                                        <Layers size={16} />
                                       </span>
-                                      <span className={styles['ev__check-label']}>{cat}</span>
-                                    </button>
-                                  );
-                                })}
-                            </div>
-                          </aside>
-                          )}
+                                      <div>
+                                        <p className={styles['ev__hm-title']}>Subgroups</p>
+                                        <p className={styles['ev__hm-sub']}>
+                                          {suite
+                                            ? `All of "${suite.name}"'s categories are selected by default. Narrow as needed.`
+                                            : 'Select a suite to see its subgroups.'}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    {suite && cats.length > 0 && (
+                                      <>
+                                        <div className={styles['ev__cat-summary']}>
+                                          <span className={styles['ev__cat-stat']}>
+                                            <b>{selectedCount}</b> of {cats.length} subgroups
+                                          </span>
+                                          <span className={styles['ev__hm-group-actions']}>
+                                            <button type="button" className={styles.ev__link} onClick={selectAllSubgroups}>
+                                              Select all
+                                            </button>
+                                            <button type="button" className={styles.ev__link} onClick={clearAllSubgroups}>
+                                              Clear
+                                            </button>
+                                          </span>
+                                        </div>
+                                        <div className={styles['ev__hm-meter']}>
+                                          <i style={{ width: `${Math.round(share * 100)}%` }} />
+                                        </div>
+                                      </>
+                                    )}
+                                  </div>
+                                  <div className={`${styles['ev__rail-scroll']} ${styles['ev__cat-list']}`}>
+                                    {!suite && <p className={styles['ev__rail-empty']}>No suite selected yet.</p>}
+                                    {suite && cats.length === 0 && (
+                                      <p className={styles['ev__rail-empty']}>This suite has no subgroups.</p>
+                                    )}
+                                    {suite &&
+                                      cats.map((cat: string) => {
+                                        const on = draft.subgroup.includes(cat);
+                                        return (
+                                          <button
+                                            key={cat}
+                                            type="button"
+                                            role="checkbox"
+                                            aria-checked={on}
+                                            className={`${styles['ev__cat-item']} ${on ? styles['ev__cat-item--on'] : ''}`}
+                                            onClick={() => dispatch(setDraft({ subgroup: toggle(draft.subgroup, cat) }))}
+                                          >
+                                            <span className={`${styles['ev__hm-check']} ${on ? styles['ev__hm-check--on'] : ''}`}>
+                                              <Check size={11} strokeWidth={3} />
+                                            </span>
+                                            <span className={styles['ev__cat-main']}>
+                                              <span className={styles['ev__cat-name']} title={cat}>
+                                                {cat}
+                                              </span>
+                                            </span>
+                                          </button>
+                                        );
+                                      })}
+                                  </div>
+                                </aside>
+                              );
+                            })()}
                         </div>
                       )}
 
@@ -5536,7 +5602,6 @@ export default function NewEvaluation() {
     </div>
   );
 }
-
 
 
 
@@ -11319,5 +11384,95 @@ $ev-base-font: 0.8125rem;
   @media (max-width: 1100px) {
     &__ty-tiles { grid-template-columns: minmax(0, 1fr); }
     &__ty-choices--types { grid-template-columns: minmax(0, 1fr); }
+  }
+}
+
+// ===========================================================================
+// Test Suite step: larger harness suite cards, and the Task categories /
+// Subgroups side pane in the card style of the other steps.
+// ===========================================================================
+.ev {
+  // harness suites (one or a few curated suites): wider, roomier cards
+  &__slist--harness {
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    gap: 14px;
+  }
+  &__slist--harness &__srow {
+    min-height: 280px;
+    gap: 12px;
+    padding: 22px 24px;
+    font-size: 1.05em;
+    border-radius: 16px;
+  }
+  &__slist--harness &__srow-head { gap: 12px; }
+  &__slist--harness &__srow-icon { width: 44px; height: 44px; border-radius: 12px; }
+  &__slist--harness &__srow-name { font-size: 1.3846em; font-weight: 800; }
+
+  // categories pane
+  &__cat { display: flex; flex-direction: column; }
+  &__cat-head {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 22px 22px 16px;
+    border-bottom: 1px solid $line;
+  }
+  &__cat-summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 0.8846em;
+    color: $ink-2;
+  }
+  &__cat-stat b { color: $ink; font-weight: 800; }
+  &__cat-list { gap: 8px; padding: 14px 16px 24px; }
+  &__cat-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 11px 14px;
+    border: 1.5px solid $line;
+    border-radius: 12px;
+    background: $card;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    &:hover { border-color: $ink-3; box-shadow: 0 4px 12px -8px rgba($ink, 0.25); }
+    &--on, &--on:hover { border-color: $signal; background: $wash; }
+  }
+  &__cat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  &__cat-name {
+    font-family: $mono;
+    font-size: 0.9231em;
+    font-weight: 600;
+    color: $ink;
+    overflow-wrap: anywhere;
+  }
+  &__cat-item--on &__cat-name { color: $signal; }
+  // share of the suite's tasks in this category
+  &__cat-bar {
+    display: block;
+    height: 4px;
+    border-radius: 999px;
+    background: $line-2;
+    overflow: hidden;
+    i { display: block; height: 100%; border-radius: inherit; background: $ink-3; transition: width 0.2s ease; }
+  }
+  &__cat-item--on &__cat-bar i { background: $signal; }
+  &__cat-num {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-family: $display;
+    font-size: 1.0769em;
+    font-weight: 800;
+    color: $ink;
+    font-variant-numeric: tabular-nums;
+    small { font-family: $sans; font-size: 0.6429em; font-weight: 600; color: $ink-3; text-transform: uppercase; letter-spacing: 0.04em; }
   }
 }
