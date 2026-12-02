@@ -3141,7 +3141,7 @@ export default function NewEvaluation() {
                             >
                               <span className={styles['ev__ty-choice-head']}>
                                 <span className={styles['ev__ty-choice-icon']}>
-                                  <Icon size={22} />
+                                  <Icon size={19} />
                                 </span>
                                 <span className={styles['ev__ty-choice-name']}>{o.label}</span>
                                 {o.disabled ? (
@@ -5447,11 +5447,6 @@ export default function NewEvaluation() {
     </div>
   );
 }
-
-
-
-
-
 
 
 
@@ -11159,19 +11154,19 @@ $ev-base-font: 0.8125rem;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
   }
-  // Type cards: same design as the Agent setup choice cards, one size up
+  // Type cards: same design as the Agent setup choice cards, medium size
   &__ty-choices--types &__ty-choice {
-    gap: 12px;
-    min-height: 168px;
-    padding: 22px 24px 24px;
-    border-radius: 16px;
+    gap: 10px;
+    min-height: 126px;
+    padding: 16px 18px;
+    border-radius: 14px;
   }
-  &__ty-choices--types &__ty-choice-head { gap: 14px; }
-  &__ty-choices--types &__ty-choice-icon { width: 48px; height: 48px; border-radius: 13px; }
-  &__ty-choices--types &__ty-choice-name { font-size: 1.3846em; font-weight: 700; }
-  &__ty-choices--types &__ty-choice-desc { font-size: 1em; line-height: 1.55; }
-  &__ty-choices--types .ev__radio { width: 18px; height: 18px; }
-  &__ty-choices--types .ev__radio--on { border-width: 6px; }
+  &__ty-choices--types &__ty-choice-head { gap: 12px; }
+  &__ty-choices--types &__ty-choice-icon { width: 40px; height: 40px; border-radius: 11px; }
+  &__ty-choices--types &__ty-choice-name { font-size: 1.1538em; font-weight: 700; }
+  &__ty-choices--types &__ty-choice-desc { font-size: 0.9615em; line-height: 1.5; }
+  &__ty-choices--types .ev__radio { width: 16px; height: 16px; }
+  &__ty-choices--types .ev__radio--on { border-width: 5px; }
   &__ty-choice--off { opacity: 0.55; cursor: not-allowed; }
   &__ty-choice {
     display: flex;
