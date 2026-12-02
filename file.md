@@ -219,7 +219,7 @@ const clampModelRetryConfigValue = (config: ModelRetryConfig): ModelRetryConfig 
 });
 
 // Harness evaluation (POST /evaluations, eval_type 'harness') — Metrics step
-// shows only n_tasks, timeout and the judge model. harbor_config values that
+// shows n_tasks, timeout, the harbor metrics and the judge model. harbor_config values that
 // are fixed for now are kept here in one place.
 const DEFAULT_HARNESS_TIMEOUT = 7200;
 const MIN_HARNESS_TIMEOUT = 60;
@@ -1437,7 +1437,8 @@ export default function NewEvaluation() {
   // Suite step's Upload tab, further below) simplify down the same way
   // the Model + standard-dataset case does.
   // Harness mode (POST /evaluations, eval_type 'harness') has no metric
-  // picker either: its Metrics step shows only n_tasks, timeout and judge.
+  // picker either: its Metrics step shows n_tasks, timeout, the harbor
+  // metrics cards and the same "Who judges" panel as every other type.
   const isAgentBenchmarkNoFramework = draft.type === 'agent' && !draft.agentFramework && !draft.agentHarness;
   const hideMetricsStep = modelHidesMetrics || isAgentBenchmarkNoFramework || Boolean(isHarness);
 
@@ -1950,7 +1951,7 @@ export default function NewEvaluation() {
       if (metricsAvailable && draft.metrics.length === 0) {
         return isHarness ? 'Select at least one scorer.' : 'Select at least one metric.';
       }
-      if (!isHarness && !draft.judgeModelId) return 'Select a judge model.';
+      if (!draft.judgeModelId) return 'Select a judge model.';
       const retestApplies =
         draft.type === 'model' || draft.type === 'rag' || (draft.type === 'agent' && Boolean(draft.agentFramework));
       if (retestApplies && draft.retestOnWrong && !draft.retestVerifyMetric) {
@@ -2094,6 +2095,32 @@ export default function NewEvaluation() {
           }
         : {};
 
+    // The Models step's "Apply to all" / "Individually" toggle decides
+    // whether retry/timeout for the judge model comes from the shared
+    // config or from that specific model's own entry (falling back to
+    // defaults if the judge model was never one of the selected models,
+    // so it never got its own individual entry). Clamped defensively in
+    // case a field is still mid-edit (not yet blurred) when Launch is
+    // clicked. Shared by the harness and Model/RAG launches below.
+    const judgeRetryConfig: ModelRetryConfig = clampModelRetryConfigValue(
+      draft.retryConfigMode === 'all'
+        ? draft.retryConfigAll
+        : (draft.judgeModelId && draft.modelRetryConfig[draft.judgeModelId]) || DEFAULT_MODEL_RETRY_CONFIG
+    );
+    // judge_config — same shape for every eval type that sends it (harness,
+    // Model, RAG). The judge model is mandatory (see canGo's step-5 check),
+    // so draft.judgeModelId is always set by the time launch() runs — the
+    // {} fallback is just defensive.
+    const judgeConfigPayload: NonNullable<CreateEvaluationRequest['judge_config']> = draft.judgeModelId
+      ? {
+          model_id: draft.judgeModelId,
+          base_url: judgeModelObj?.base_url || '',
+          api_key: draft.judgeModelId,
+          max_retries: judgeRetryConfig.max_retries,
+          timeout: judgeRetryConfig.timeout,
+        }
+      : ({} as NonNullable<CreateEvaluationRequest['judge_config']>);
+
     if (isHarness) {
       // POST /evaluations (then /evaluations/{id}/start) — harness evaluation.
       // Top-level fields are fixed as agreed with the backend; only name,
@@ -2102,6 +2129,7 @@ export default function NewEvaluation() {
       // (HARBOR_CONFIG_FIXED); task_names = the BFCL categories ticked on the
       // Test Suite step; n_tasks and timeout come from the Metrics step.
       // The top-level timeout (120) is separate from harbor_config.timeout.
+      // judge_config is the same object Model/RAG send (judgeConfigPayload).
       const nTasks = Math.min(harnessMaxTasks, Math.max(1, Number.isNaN(draft.runSamples) ? 1 : draft.runSamples));
       result = await dispatch(
         runAgentHarness({
@@ -2130,6 +2158,7 @@ export default function NewEvaluation() {
             timeout: clampHarnessTimeout(harnessTimeout),
             dimensions: selectedHarborDimensions,
           },
+          judge_config: judgeConfigPayload,
         })
       );
     } else if (draft.type === 'agent' && !draft.agentFramework) {
@@ -2160,19 +2189,6 @@ export default function NewEvaluation() {
       );
     } else {
       // POST /evaluations then /evaluations/{id}/start — Model or RAG
-
-      // The Models step's "Apply to all" / "Individually" toggle decides
-      // whether retry/timeout for the judge model comes from the shared
-      // config or from that specific model's own entry (falling back to
-      // defaults if the judge model was never one of the selected models,
-      // so it never got its own individual entry). Clamped defensively in
-      // case a field is still mid-edit (not yet blurred) when Launch is
-      // clicked.
-      const judgeRetryConfig: ModelRetryConfig = clampModelRetryConfigValue(
-        draft.retryConfigMode === 'all'
-          ? draft.retryConfigAll
-          : (draft.judgeModelId && draft.modelRetryConfig[draft.judgeModelId]) || DEFAULT_MODEL_RETRY_CONFIG
-      );
 
       // RAG-only — split draft.models (which holds the Embedding, Reranker,
       // AND LLM selections all together, same as any other type) back out
@@ -2213,19 +2229,9 @@ export default function NewEvaluation() {
         ...selectedMetricIdsFor(hideMetricsStep ? [] : draft.metrics),
         run_samples: createEvalRunSamples,
         selected_category: draft.subgroup.length > 0 ? draft.subgroup : dataset ? [dataset.category] : undefined,
-        // Judge model is mandatory now (see canGo's step-5 check), so
-        // draft.judgeModelId is always set by the time launch() runs — the
-        // {} fallback is just defensive. max_retries/timeout mirror
-        // whichever value applies per judgeRetryConfig above.
-        judge_config: draft.judgeModelId
-          ? {
-              model_id: draft.judgeModelId,
-              base_url: judgeModelObj?.base_url || '',
-              api_key: draft.judgeModelId,
-              max_retries: judgeRetryConfig.max_retries,
-              timeout: judgeRetryConfig.timeout,
-            }
-          : {},
+        // Judge model is mandatory (see canGo's step-5 check); same
+        // judge_config object the harness launch sends, built above.
+        judge_config: judgeConfigPayload,
         // RAG-only — how many retrieved documents to consider per query.
         // Omitted entirely for Model/Agent rather than sent as undefined,
         // so it doesn't show up as a spurious key in the request body.
@@ -2275,13 +2281,10 @@ export default function NewEvaluation() {
     hideMetricsStep || draft.metrics.length === 0
       ? null
       : `${draft.metrics.length} ${isHarness ? 'scorer' : 'metric'}${draft.metrics.length === 1 ? '' : 's'}`,
-    isHarness
-      ? Number.isNaN(draft.runSamples)
-        ? null
-        : `${draft.runSamples.toLocaleString()} tasks, ${clampHarnessTimeout(harnessTimeout).toLocaleString()}s timeout`
-      : judgeModel
-        ? `Judge: ${judgeModel.name || 'Unnamed model'}`
-        : null,
+    isHarness && !Number.isNaN(draft.runSamples)
+      ? `${draft.runSamples.toLocaleString()} tasks, ${clampHarnessTimeout(harnessTimeout).toLocaleString()}s timeout`
+      : null,
+    judgeModel ? `Judge: ${judgeModel.name || 'Unnamed model'}` : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -2825,7 +2828,7 @@ export default function NewEvaluation() {
     ...(hideMetricsStep
       ? []
       : [{ k: isHarness ? 'Scorers' : 'Metrics', v: metricDisplayNames.join(', ') || '—', step: 5 }]),
-    ...(isHarness ? [] : [{ k: 'Judge model', v: judgeModel ? judgeModel.name || 'Unnamed model' : '—', step: 5 }]),
+    { k: 'Judge model', v: judgeModel ? judgeModel.name || 'Unnamed model' : '—', step: 5 },
     ...(isHarness
       ? [
           { k: 'Timeout', v: `${clampHarnessTimeout(harnessTimeout).toLocaleString()} seconds`, step: 5 },
@@ -4167,8 +4170,8 @@ export default function NewEvaluation() {
 
                   {/* STEP 5 — SCORING */}
                   {step === 5 && (
-                    // Harness has no judge panel, so its form takes the full width.
-                    <div className={styles.ev__split} style={isHarness ? { gridTemplateColumns: 'minmax(0, 1fr)' } : undefined}>
+                    // Every type, harness included, gets the "Who judges" side panel.
+                    <div className={styles.ev__split}>
                     <div className={`${styles.ev__form} ${styles['ev__form--scroll']}`}>
                       {/* How much to run (not harness — it uses n_tasks below) */}
                       {!isHarness && (
@@ -4759,10 +4762,9 @@ export default function NewEvaluation() {
                       )}
                     </div>
 
-                    {/* Who judges — mandatory for every type except harness (its
-                        request has no judge field). Its own side panel, same
+                    {/* Who judges — mandatory for every type, harness included
+                        (sent as judge_config). Its own side panel, same
                         pattern as the Models step's "In this run". */}
-                    {!isHarness && (
                     <aside className={`${styles.ev__panel} ${styles['ev__panel--pinned']}`}>
                       {/* Pinned: heading, guidance, required note and search.
                           Only the list of candidate models below scrolls. */}
@@ -4883,7 +4885,6 @@ export default function NewEvaluation() {
                         )}
                       </div>
                     </aside>
-                    )}
                     </div>
                   )}
 
@@ -5366,7 +5367,6 @@ export default function NewEvaluation() {
 
 
 
-
 // ---------- Auth ----------
 export interface SsoLoginRequest {
   token: string;
@@ -5776,6 +5776,9 @@ export interface HarnessCreateEvaluationRequest {
   retest_max_round: number;
   retest_verify_metric: string | null;
   harbor_config: HarborConfig;
+  // Judge model picked on the harness Metrics step — same JudgeConfig shape
+  // Model/RAG send in CreateEvaluationRequest.judge_config.
+  judge_config: JudgeConfig;
 }
 // Kept as an alias so store/slices/evaluationsSlice.ts (runAgentHarness
 // thunk) compiles unchanged.
