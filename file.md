@@ -483,6 +483,10 @@ export default function NewEvaluation() {
     LLM: '',
   });
   const [judgeSearch, setJudgeSearch] = useState('');
+  // Who judges panel: All / Not under test / Under test view.
+  const [judgeView, setJudgeView] = useState<'all' | 'free' | 'test'>('all');
+  // Models step side panel: All / Ready / Waiting view of the selected models.
+  const [runView, setRunView] = useState<'all' | 'ready' | 'waiting'>('all');
   const [datasetSearch, setDatasetSearch] = useState('');
   const [metricSearch, setMetricSearch] = useState('');
 
@@ -2632,22 +2636,6 @@ export default function NewEvaluation() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Header of a side pane: icon tile, eyebrow, title, and an optional status
-  // on the right. Same standard as the RAG panel in the Test Suite Library
-  // (RagPanel's header), so side panes read the same across the app.
-  const panelHead = (o: { icon: ReactNode; eyebrow: string; title: string; action?: ReactNode }) => (
-    <div className={styles.ev__phdr}>
-      <div className={styles['ev__phdr-info']}>
-        <span className={styles['ev__phdr-icon']}>{o.icon}</span>
-        <div>
-          <p className={styles['ev__phdr-eyebrow']}>{o.eyebrow}</p>
-          <h2>{o.title}</h2>
-        </div>
-      </div>
-      {o.action && <div className={styles['ev__phdr-actions']}>{o.action}</div>}
-    </div>
-  );
-
   // ---- list header ---------------------------------------------------------
   // Shared header for the Providers, Models and Test Suite lists: a title
   // with a live count on the left, search + refresh on the right, an optional
@@ -2917,105 +2905,144 @@ export default function NewEvaluation() {
         </div>
       </div>
 
-      {/* Retries and timeout stay pinned at the top of the panel; the list
-          of selected models scrolls underneath. */}
-      <aside className={`${styles.ev__panel} ${styles['ev__panel--pinned']}`}>
-        <div className={styles['ev__panel-fixed']}>
-          {panelHead({
-            icon: <Timer size={15} />,
-            eyebrow: 'Run settings',
-            title: 'Retries and timeout',
-            action: (
-              <span className={styles['ev__panel-chip']}>
-                {selectedModels.length} model{selectedModels.length === 1 ? '' : 's'}
-              </span>
-            ),
-          })}
-          <section className={styles.ev__psec}>
-          <div className={styles['ev__psec-hdr']}>
-            <h3>Applies to</h3>
-            <span className={styles['ev__psec-hint']}>
-              {draft.retryConfigMode === 'individual' ? 'set per model' : 'every model'}
-            </span>
-          </div>
-          <div className={`${styles.ev__segctl} ${styles['ev__segctl--full']}`}>
-            {[
-              { v: 'all' as const, l: 'Same for all' },
-              { v: 'individual' as const, l: 'Per model' },
-            ].map((o) => (
-              <button
-                key={o.v}
-                type="button"
-                className={`${styles.ev__segbtn} ${draft.retryConfigMode === o.v ? styles['ev__segbtn--on'] : ''}`}
-                onClick={() => dispatch(setDraft({ retryConfigMode: o.v }))}
-              >
-                {o.l}
-              </button>
-            ))}
-          </div>
-          {draft.retryConfigMode === 'all' && retryFields(draft.retryConfigAll, updateRetryConfigAll, clampRetryConfigAll)}
-          <p className={styles['ev__panel-note']}>
-            {draft.retryConfigMode === 'individual' ? 'Set on each model below. ' : ''}Retries {MIN_MAX_RETRIES} to{' '}
-            {MAX_MAX_RETRIES}. Timeout {MIN_TIMEOUT} to {MAX_TIMEOUT} seconds.
-          </p>
-          </section>
-        </div>
-        <div className={styles['ev__panel-scroll']}>
-          <section className={styles.ev__psec}>
-          <div className={styles['ev__psec-hdr']}>
-            <h3>
-              In this run <em>{selectedModels.length}</em>
-            </h3>
-          </div>
-          {selectedModels.length === 0 ? (
-            <p className={styles['ev__panel-note']}>Nothing selected yet. Pick a healthy model card.</p>
-          ) : (
-            <div className={styles['ev__panel-list']}>
-              {selectedModels.map((m) => {
-                const health: HealthStatus = healthById?.[m.id] ?? 'idle';
-                const ready = health === 'success' && Boolean(verifiedModelIds[m.id]);
-                return (
-                  <div key={m.id} className={styles.ev__pm}>
-                    <div className={styles['ev__pm-head']}>
-                      <span
-                        className={`${styles['ev__pm-dot']} ${
-                          ready ? styles['ev__pm-dot--ok'] : health === 'failed' ? styles['ev__pm-dot--fail'] : ''
-                        }`}
-                        title={ready ? 'Healthy' : health === 'failed' ? 'Health check failed' : 'Waiting for health check'}
-                      />
-                      <span className={styles['ev__pm-name']}>
-                        {m.name || 'Unnamed model'}
-                        <small>
-                          {providers.find((p) => p?.id === m.provider_id)?.name ?? m.provider_id}
-                          {!ready && (health === 'failed' ? ' · health check failed' : ' · waiting for health check')}
-                        </small>
-                      </span>
-                      <button
-                        type="button"
-                        className={styles['ev__panel-x']}
-                        onClick={() => toggleModel(m.id)}
-                        aria-label={`Remove ${m.name || 'model'}`}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                    {draft.retryConfigMode === 'individual' && (
-                      <div className={styles['ev__pm-body']}>
-                        {retryFields(
-                          draft.modelRetryConfig[m.id],
-                          (field, raw) => updateModelRetryConfig(m.id, field, raw),
-                          (field) => clampModelRetryConfig(m.id, field)
+      {/* Retries and timeout, in the same visual language as the Test Suite
+          categories pane: a dark summary card with the Same for all / Per
+          model switch and (Same for all) the two steppers, then the selected
+          models as tiles with All / Ready / Waiting tabs. Per model, each
+          tile carries its own steppers. */}
+      {(() => {
+        const healthOf = (m: any) => {
+          const h: HealthStatus = healthById?.[m.id] ?? 'idle';
+          return h === 'success' && Boolean(verifiedModelIds[m.id]) ? 'ready' : h === 'failed' ? 'failed' : 'waiting';
+        };
+        const readyCount = selectedModels.filter((m) => healthOf(m) === 'ready').length;
+        const visibleRun = selectedModels.filter((m) => {
+          const h = healthOf(m);
+          return runView === 'all' || (runView === 'ready' ? h === 'ready' : h !== 'ready');
+        });
+        return (
+          <aside className={`${styles.ev__panel} ${styles['ev__panel--pinned']} ${styles.ev__cv}`}>
+            <div className={styles['ev__cv-hero']}>
+              <div className={styles['ev__cv-hero-top']}>
+                <span className={styles['ev__cv-eyebrow']}>
+                  <Timer size={13} /> Retries and timeout
+                </span>
+                <span className={styles['ev__cv-pill']}>
+                  {selectedModels.length} model{selectedModels.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className={styles['ev__cv-seg']} role="radiogroup" aria-label="Applies to">
+                {[
+                  { v: 'all' as const, l: 'Same for all' },
+                  { v: 'individual' as const, l: 'Per model' },
+                ].map((o) => (
+                  <button
+                    key={o.v}
+                    type="button"
+                    role="radio"
+                    aria-checked={draft.retryConfigMode === o.v}
+                    className={draft.retryConfigMode === o.v ? styles['ev__cv-seg--on'] : ''}
+                    onClick={() => dispatch(setDraft({ retryConfigMode: o.v }))}
+                  >
+                    {o.l}
+                  </button>
+                ))}
+              </div>
+              {draft.retryConfigMode === 'all' ? (
+                <div className={styles['ev__cv-dials']}>
+                  {retryFields(draft.retryConfigAll, updateRetryConfigAll, clampRetryConfigAll)}
+                </div>
+              ) : (
+                <p className={styles['ev__cv-hint']}>Set retries and timeout on each model below.</p>
+              )}
+              <p className={styles['ev__cv-sub']}>
+                Retries {MIN_MAX_RETRIES} to {MAX_MAX_RETRIES} · Timeout {MIN_TIMEOUT} to {MAX_TIMEOUT} seconds
+              </p>
+            </div>
+
+            {selectedModels.length > 0 && (
+              <div className={styles['ev__cv-tools']}>
+                <div className={styles['ev__cv-tabs']} role="tablist">
+                  {(
+                    [
+                      { v: 'all', l: 'In this run', n: selectedModels.length },
+                      { v: 'ready', l: 'Ready', n: readyCount },
+                      { v: 'waiting', l: 'Waiting', n: selectedModels.length - readyCount },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.v}
+                      type="button"
+                      role="tab"
+                      aria-selected={runView === t.v}
+                      className={`${styles['ev__cv-tab']} ${runView === t.v ? styles['ev__cv-tab--on'] : ''}`}
+                      onClick={() => setRunView(t.v)}
+                    >
+                      {t.l} <span>{t.n}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className={`${styles['ev__panel-scroll']} ${styles['ev__cv-body']}`}>
+              {selectedModels.length === 0 ? (
+                <p className={styles['ev__rail-empty']}>Nothing selected yet. Pick a healthy model card.</p>
+              ) : visibleRun.length === 0 ? (
+                <p className={styles['ev__rail-empty']}>No models in this view.</p>
+              ) : (
+                <div className={styles['ev__cv-mlist']}>
+                  {visibleRun.map((m) => {
+                    const h = healthOf(m);
+                    return (
+                      <div key={m.id} className={`${styles['ev__cv-mtile']} ${h === 'ready' ? styles['ev__cv-mtile--ok'] : ''}`}>
+                        <div className={styles['ev__cv-mtile-head']}>
+                          <span
+                            className={`${styles['ev__pm-dot']} ${
+                              h === 'ready' ? styles['ev__pm-dot--ok'] : h === 'failed' ? styles['ev__pm-dot--fail'] : ''
+                            }`}
+                            title={h === 'ready' ? 'Healthy' : h === 'failed' ? 'Health check failed' : 'Waiting for health check'}
+                          />
+                          <span className={styles['ev__cv-mtile-id']}>
+                            <span className={styles['ev__cv-mtile-name']}>{m.name || 'Unnamed model'}</span>
+                            <small>
+                              {providers.find((p) => p?.id === m.provider_id)?.name ?? m.provider_id}
+                              {h === 'failed' ? ' · health check failed' : h === 'waiting' ? ' · waiting for health check' : ''}
+                            </small>
+                          </span>
+                          {draft.retryConfigMode === 'all' && (
+                            <span className={styles['ev__cv-mtile-cfg']}>
+                              {clampRetryField('max_retries', draft.retryConfigAll.max_retries)}× ·{' '}
+                              {clampRetryField('timeout', draft.retryConfigAll.timeout)}s
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className={styles['ev__panel-x']}
+                            onClick={() => toggleModel(m.id)}
+                            aria-label={`Remove ${m.name || 'model'}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                        {draft.retryConfigMode === 'individual' && (
+                          <div className={styles['ev__cv-mtile-body']}>
+                            {retryFields(
+                              draft.modelRetryConfig[m.id],
+                              (field, raw) => updateModelRetryConfig(m.id, field, raw),
+                              (field) => clampModelRetryConfig(m.id, field)
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
-          </section>
-        </div>
-      </aside>
+          </aside>
+        );
+      })()}
     </div>
   );
 
@@ -5088,128 +5115,159 @@ export default function NewEvaluation() {
                     </div>
 
                     {/* Who judges — mandatory for every type, harness included
-                        (sent as judge_config). Its own side panel, same
-                        pattern as the Models step's "In this run". */}
-                    <aside className={`${styles.ev__panel} ${styles['ev__panel--pinned']}`}>
-                      {/* Pinned: heading, guidance, required note and search.
-                          Only the list of candidate models below scrolls. */}
-                      <div className={styles['ev__panel-fixed']}>
-                        {panelHead({
-                          icon: <Gavel size={15} />,
-                          eyebrow: 'Scoring',
-                          title: 'Who judges',
-                          action: judgeModel ? (
-                            <span className={styles['ev__panel-chip']}>
-                              <Check size={11} strokeWidth={3} /> {judgeModel.name || 'Unnamed model'}
-                            </span>
-                          ) : (
-                            <span className={`${styles['ev__panel-chip']} ${styles['ev__panel-chip--req']}`}>Required</span>
-                          ),
-                        })}
-                        <section className={styles.ev__psec}>
-                        <div className={styles['ev__psec-hdr']}>
-                          <h3>
-                            Judge model <em>{filteredJudgeModels.length}</em>
-                          </h3>
-                          <span className={styles['ev__psec-hint']}>pick one</span>
-                        </div>
-                        <p className={styles['ev__panel-note']}>
-                          One model grades open-ended answers. Pick one that is not under test if you can.
-                        </p>
-                        <div className={styles.ev__sbar}>
-                          <span className={styles['ev__sbar-icon']}>
-                            <Search size={15} strokeWidth={2.2} />
-                          </span>
-                          <input
-                            type="text"
-                            placeholder="Search judge models"
-                            aria-label="Search judge models"
-                            value={judgeSearch}
-                            onChange={(e) => setJudgeSearch(e.target.value)}
-                          />
-                          {judgeSearch && (
-                            <>
-                              <span
-                                className={`${styles['ev__sbar-count']} ${
-                                  filteredJudgeModels.length === 0 ? styles['ev__sbar-count--none'] : ''
-                                }`}
-                              >
-                                {filteredJudgeModels.length === 0
-                                  ? 'No matches'
-                                  : `${filteredJudgeModels.length} result${filteredJudgeModels.length === 1 ? '' : 's'}`}
+                        (sent as judge_config). Same visual language as the
+                        Test Suite categories pane: a dark summary card with
+                        the picked judge, search + view tabs, then the
+                        candidates as tiles grouped by provider. */}
+                    {(() => {
+                      const providerOf = (m: any) => providers.find((p) => p?.id === m.provider_id)?.name ?? m.provider_id ?? 'Other';
+                      const underTestCount = filteredJudgeModels.filter((m) => draft.models.includes(m.id)).length;
+                      const visible = filteredJudgeModels.filter((m) => {
+                        const t = draft.models.includes(m.id);
+                        return judgeView === 'all' || (judgeView === 'test' ? t : !t);
+                      });
+                      const groups = Array.from(
+                        visible.reduce((map, m) => {
+                          const k = String(providerOf(m));
+                          if (!map.has(k)) map.set(k, [] as typeof visible);
+                          map.get(k)!.push(m);
+                          return map;
+                        }, new Map<string, typeof visible>())
+                      );
+                      return (
+                        <aside className={`${styles.ev__panel} ${styles['ev__panel--pinned']} ${styles.ev__cv}`}>
+                          <div className={styles['ev__cv-hero']}>
+                            <div className={styles['ev__cv-hero-top']}>
+                              <span className={styles['ev__cv-eyebrow']}>
+                                <Gavel size={13} /> Who judges
                               </span>
-                              <button
-                                type="button"
-                                className={styles['ev__sbar-clear']}
-                                onClick={() => setJudgeSearch('')}
-                                aria-label="Clear search"
-                              >
-                                <X size={12} strokeWidth={2.5} />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                        </section>
-                      </div>
+                              <span className={`${styles['ev__cv-pill']} ${judgeModel ? styles['ev__cv-pill--ok'] : styles['ev__cv-pill--req']}`}>
+                                {judgeModel ? (
+                                  <>
+                                    <Check size={11} strokeWidth={3} /> Picked
+                                  </>
+                                ) : (
+                                  'Required'
+                                )}
+                              </span>
+                            </div>
+                            {judgeModel ? (
+                              <div className={styles['ev__cv-hero-body']}>
+                                <span className={styles['ev__cv-avatar']}>
+                                  <Gavel size={24} />
+                                </span>
+                                <div className={styles['ev__cv-figures']}>
+                                  <p className={styles['ev__cv-name']} title={judgeModel.name || 'Unnamed model'}>
+                                    {judgeModel.name || 'Unnamed model'}
+                                  </p>
+                                  <p className={styles['ev__cv-unit']}>
+                                    {providerOf(judgeModel)}
+                                    {draft.models.includes(judgeModel.id) ? ' · also under test' : ''}
+                                  </p>
+                                  <p className={styles['ev__cv-sub']}>
+                                    {formatContextWindow(judgeModel.context_window)} context · {formatPrice(judgeModel.input_price)} in ·{' '}
+                                    {formatPrice(judgeModel.output_price)} out per 1M
+                                  </p>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className={styles['ev__cv-hint']}>
+                                One model grades open-ended answers. Pick one that is not under test if you can.
+                              </p>
+                            )}
+                          </div>
 
-                      <div className={styles['ev__panel-scroll']}>
-                        {judgeCandidateModels.length === 0 ? (
-                          <p className={styles['ev__panel-note']}>No healthy models available yet.</p>
-                        ) : filteredJudgeModels.length === 0 ? (
-                          <p className={styles['ev__panel-note']}>No models match "{judgeSearch}".</p>
-                        ) : (
-                          filteredJudgeModels.map((m) => {
-                            const on = draft.judgeModelId === m.id;
-                            const providerName = providers.find((p) => p?.id === m.provider_id)?.name ?? m.provider_id;
-                            const underTest = draft.models.includes(m.id);
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                className={`${styles.ev__jcard} ${on ? styles['ev__jcard--on'] : ''}`}
-                                aria-pressed={on}
-                                onClick={() => dispatch(setDraft({ judgeModelId: on ? null : m.id }))}
-                              >
-                                <span className={styles['ev__jcard-head']}>
-                                  <span className={`${styles.ev__radio} ${on ? styles['ev__radio--on'] : ''}`} />
-                                  <span className={styles['ev__srow-icon']}>
-                                    <Gavel size={14} />
-                                  </span>
-                                  <span className={styles['ev__jcard-id']}>
-                                    <span className={styles['ev__jcard-name']} title={m.name || 'Unnamed model'}>
-                                      {m.name || 'Unnamed model'}
-                                    </span>
-                                    <span className={styles['ev__jcard-provider']}>{providerName}</span>
-                                  </span>
-                                  {underTest && (
-                                    <span
-                                      className={styles['ev__jcard-flag']}
-                                      title="This model is also being evaluated in this run"
-                                    >
-                                      Under test
-                                    </span>
-                                  )}
-                                </span>
-                                <span className={styles['ev__jcard-stats']}>
-                                  <span className={styles.ev__stat}>
-                                    <span className={styles['ev__stat-k']}>Context</span>
-                                    <span className={styles['ev__stat-v']}>{formatContextWindow(m.context_window)}</span>
-                                  </span>
-                                  <span className={styles.ev__stat}>
-                                    <span className={styles['ev__stat-k']}>Input /1M</span>
-                                    <span className={styles['ev__stat-v']}>{formatPrice(m.input_price)}</span>
-                                  </span>
-                                  <span className={styles.ev__stat}>
-                                    <span className={styles['ev__stat-k']}>Output /1M</span>
-                                    <span className={styles['ev__stat-v']}>{formatPrice(m.output_price)}</span>
-                                  </span>
-                                </span>
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    </aside>
+                          {judgeCandidateModels.length > 0 && (
+                            <div className={styles['ev__cv-tools']}>
+                              <label className={styles['ev__cv-search']}>
+                                <Search size={14} />
+                                <input
+                                  type="text"
+                                  placeholder="Search judge models"
+                                  aria-label="Search judge models"
+                                  value={judgeSearch}
+                                  onChange={(e) => setJudgeSearch(e.target.value)}
+                                />
+                                {judgeSearch && (
+                                  <button type="button" aria-label="Clear search" onClick={() => setJudgeSearch('')}>
+                                    <X size={12} />
+                                  </button>
+                                )}
+                              </label>
+                              <div className={styles['ev__cv-tabs']} role="tablist">
+                                {(
+                                  [
+                                    { v: 'all', l: 'All', n: filteredJudgeModels.length },
+                                    { v: 'free', l: 'Not under test', n: filteredJudgeModels.length - underTestCount },
+                                    { v: 'test', l: 'Under test', n: underTestCount },
+                                  ] as const
+                                ).map((t) => (
+                                  <button
+                                    key={t.v}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={judgeView === t.v}
+                                    className={`${styles['ev__cv-tab']} ${judgeView === t.v ? styles['ev__cv-tab--on'] : ''}`}
+                                    onClick={() => setJudgeView(t.v)}
+                                  >
+                                    {t.l} <span>{t.n}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className={`${styles['ev__panel-scroll']} ${styles['ev__cv-body']}`}>
+                            {judgeCandidateModels.length === 0 ? (
+                              <p className={styles['ev__rail-empty']}>No healthy models available yet.</p>
+                            ) : filteredJudgeModels.length === 0 ? (
+                              <p className={styles['ev__rail-empty']}>No models match "{judgeSearch}".</p>
+                            ) : visible.length === 0 ? (
+                              <p className={styles['ev__rail-empty']}>No models in this view.</p>
+                            ) : (
+                              groups.map(([prov, list]) => (
+                                <section key={prov} className={styles['ev__cv-group']}>
+                                  <div className={styles['ev__cv-group-head']}>
+                                    <span className={styles['ev__cv-group-name']}>{prov}</span>
+                                    <span className={styles['ev__cv-group-count']}>{list.length}</span>
+                                  </div>
+                                  <div className={styles['ev__cv-tiles']}>
+                                    {list.map((m) => {
+                                      const on = draft.judgeModelId === m.id;
+                                      const underTest = draft.models.includes(m.id);
+                                      return (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          aria-pressed={on}
+                                          title={m.name || 'Unnamed model'}
+                                          className={`${styles['ev__cv-tile']} ${on ? styles['ev__cv-tile--on'] : ''}`}
+                                          onClick={() => dispatch(setDraft({ judgeModelId: on ? null : m.id }))}
+                                        >
+                                          <span className={`${styles['ev__cv-tick']} ${styles['ev__cv-tick--radio']}`}>
+                                            {on ? <Check size={11} strokeWidth={3} /> : null}
+                                          </span>
+                                          <span className={`${styles['ev__cv-label']} ${styles['ev__cv-label--sans']}`}>
+                                            {m.name || 'Unnamed model'}
+                                          </span>
+                                          {underTest && <span className={styles['ev__cv-flag']}>Under test</span>}
+                                          <span className={styles['ev__cv-n']}>
+                                            {formatContextWindow(m.context_window)} <small>context</small>
+                                          </span>
+                                          <span className={styles['ev__cv-meta']}>
+                                            {formatPrice(m.input_price)} in · {formatPrice(m.output_price)} out
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </section>
+                              ))
+                            )}
+                          </div>
+                        </aside>
+                      );
+                    })()}
                     </div>
                   )}
 
@@ -5654,14 +5712,6 @@ export default function NewEvaluation() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
 
 
 
@@ -11685,15 +11735,161 @@ $ev-base-font: 0.8125rem;
   &__hm-metric-desc { margin-top: 6px; font-size: 0.9615em; line-height: 1.5; }
 
   &__split--harness { grid-template-columns: minmax(0, 1fr) 480px; }
-  &__split--harness &__jcard { gap: 12px; padding: 16px 18px; border-radius: 12px; }
-  &__split--harness &__jcard-head { gap: 12px; }
-  &__split--harness &__jcard &__srow-icon { width: 40px; height: 40px; border-radius: 10px; }
-  &__split--harness &__jcard-name { font-size: 1.2308em; }
-  &__split--harness &__jcard-provider { font-size: 1em; }
-  &__split--harness &__jcard-stats { gap: 24px; padding-top: 12px; }
-  &__split--harness &__jcard &__stat-v { font-size: 1.1538em; }
   // Same breakpoint as the base split stacking (1040px).
   @media (max-width: 1040px) {
     &__split--harness { grid-template-columns: 1fr; }
   }
+}
+
+
+// ---- Who judges (Metrics step, every type) and Retries and timeout (Models
+// step) in the categories-pane language: dark hero, search + tabs, tiles.
+.ev {
+  // inside the split's pinned side panel: transparent body, roomier padding
+  &__split > &__cv { padding: 0; gap: 0; }
+  &__split > &__cv &__cv-body { gap: 16px; padding: 4px 14px 24px; background: transparent; }
+
+  &__cv-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border: 1px solid rgba(#fff, 0.28);
+    border-radius: 999px;
+    background: rgba(#fff, 0.08);
+    font-size: 0.8462em;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    &--ok { border-color: rgba(#8be3c3, 0.6); background: rgba(#8be3c3, 0.16); color: #b6f0da; }
+    &--req { border-color: rgba(#ff9b9b, 0.6); background: rgba(#ff9b9b, 0.14); color: #ffc4c4; }
+  }
+  &__cv-avatar {
+    flex-shrink: 0;
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    border-radius: 16px;
+    background: rgba(#fff, 0.12);
+    border: 1px solid rgba(#fff, 0.2);
+    color: #8be3c3;
+  }
+  &__cv-name {
+    font-family: $display;
+    font-size: 1.3846em;
+    font-weight: 800;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // judge tiles: round radio tick, sans name, under-test flag, figures
+  &__cv-tick--radio { border-radius: 50%; }
+  &__cv-label--sans { font-family: $display; font-size: 1em; }
+  &__cv-flag {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(#f5a524, 0.14);
+    font-size: 0.7692em;
+    font-weight: 700;
+    color: #b26b00;
+  }
+  &__cv-meta { font-family: $mono; font-size: 0.7692em; color: $ink-2; }
+
+  // dark segmented switch (Same for all / Per model)
+  &__cv-seg {
+    display: flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(#fff, 0.1);
+    button {
+      flex: 1;
+      padding: 7px 10px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      font: inherit;
+      font-size: 0.9231em;
+      font-weight: 650;
+      color: rgba(#fff, 0.75);
+      cursor: pointer;
+      &:hover { color: #fff; }
+    }
+  }
+  &__cv-seg &__cv-seg--on,
+  &__cv-seg &__cv-seg--on:hover { background: #fff; color: #1b1f3b; }
+
+  // dark steppers inside the hero (Same for all)
+  &__cv-dials &__stepfields { gap: 10px; }
+  &__cv-dials &__stepfield {
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid rgba(#fff, 0.16);
+    border-radius: 12px;
+    background: rgba(#fff, 0.06);
+  }
+  &__cv-dials &__stepfield-label { color: rgba(#fff, 0.85); font-weight: 650; svg { color: #8be3c3; } }
+  &__cv-dials &__stepper {
+    height: 38px;
+    border: 1px solid rgba(#fff, 0.22);
+    border-radius: 9px;
+    background: rgba(#fff, 0.08);
+    button { background: transparent; color: #fff; }
+    button:hover:not(:disabled) { background: rgba(#fff, 0.16); color: #fff; }
+    input {
+      border-left: 1px solid rgba(#fff, 0.16);
+      border-right: 1px solid rgba(#fff, 0.16);
+      color: #fff;
+      font-family: $display;
+      font-size: 1.1538em;
+      font-weight: 800;
+    }
+    &:focus-within { border-color: #8be3c3; box-shadow: 0 0 0 3px rgba(#8be3c3, 0.2); }
+  }
+
+  // selected-model tiles (Models step side panel)
+  &__cv-mlist { display: flex; flex-direction: column; gap: 8px; }
+  &__cv-mtile {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 12px 12px 14px;
+    border: 1px solid $line;
+    border-radius: 12px;
+    background: $card;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    &:hover { box-shadow: 0 6px 14px -10px rgba($ink, 0.4); }
+    &--ok { border-color: rgba($signal, 0.35); }
+  }
+  &__cv-mtile-head { display: flex; align-items: center; gap: 10px; }
+  &__cv-mtile-id {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    small { font-size: 0.8462em; color: $ink-2; }
+  }
+  &__cv-mtile-name {
+    font-family: $display;
+    font-weight: 700;
+    color: $ink;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  &__cv-mtile-cfg {
+    flex-shrink: 0;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: $wash;
+    font-family: $mono;
+    font-size: 0.7692em;
+    font-weight: 700;
+    color: $signal;
+  }
+  &__cv-mtile-body { padding-top: 10px; border-top: 1px dashed $line; }
 }
