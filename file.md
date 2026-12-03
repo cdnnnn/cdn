@@ -11,9 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "5.3.0",
     "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@fontsource-variable/plus-jakarta-sans": "5.3.0",
     "@tanstack/react-query": "5.59.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
@@ -86,10 +84,9 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
-import "@fontsource-variable/inter";
-import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles/app.css";
+import "./styles/rich.css";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -133,8 +130,8 @@ export const BRAND_BLUE = BRAND_COLOR;
 /* 1. Tokens ---------------------------------------------------------------- */
 :root {
   color-scheme: light only;
-  --font: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Roboto, Arial, sans-serif;
-  --font-display: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Inter Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
 
   /* canvas: cool porcelain with a faint indigo wash at the top */
@@ -675,68 +672,28 @@ svg.icon { flex: none; display: inline-block; vertical-align: middle; }
   .live-pill { display: none; }
 }
 
-/* login: brand panel on the left, form on the right */
+/* login: one calm, centred sign-in card on a soft Emerald mist wash */
 .login {
-  min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  background: var(--bg);
-}
-@media (max-width: 899px) { .login { grid-template-columns: 1fr; } .login-art { display: none !important; } }
-.login-art {
-  position: relative; overflow: hidden; isolation: isolate;
-  display: flex; flex-direction: column; justify-content: space-between; padding: 44px 52px;
-  background: linear-gradient(160deg, #effaf5 0%, #ffffff 50%, #eef8fd 100%);
-  border-right: 1px solid var(--border); color: var(--text-2);
-}
-.login-art::before {
-  content: ""; position: absolute; z-index: -1; inset: 0;
+  min-height: 100vh; display: grid; place-items: center; padding: 48px 20px;
   background:
-    radial-gradient(520px 340px at 15% 10%, rgba(16, 185, 129, 0.16), transparent 70%),
-    radial-gradient(460px 320px at 95% 92%, rgba(14, 165, 233, 0.10), transparent 70%),
-    radial-gradient(300px 200px at 85% 18%, rgba(14, 165, 233, 0.10), transparent 70%);
+    radial-gradient(900px 520px at 50% -10%, rgba(16, 185, 129, 0.10), transparent 70%),
+    radial-gradient(700px 420px at 50% 110%, rgba(14, 165, 233, 0.07), transparent 70%),
+    #f7f9fb;
 }
-.login-art::after {
-  content: ""; position: absolute; z-index: -1; inset: 0;
-  background-image: linear-gradient(rgba(16, 185, 129, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(16, 185, 129, 0.06) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask: radial-gradient(ellipse at 40% 40%, #000 15%, transparent 72%);
-  -webkit-mask: radial-gradient(ellipse at 40% 40%, #000 15%, transparent 72%);
+.login-inner { width: 100%; max-width: 380px; display: flex; flex-direction: column; align-items: center; gap: 28px; }
+.login-logo { display: flex; justify-content: center; }
+.login-card {
+  position: relative; width: 100%; padding: 36px 32px 32px; border-radius: 16px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(18, 21, 40, 0.04), 0 12px 32px -12px rgba(18, 21, 40, 0.10);
 }
-.login-headline {
-  font-family: var(--font-display); font-size: 40px; font-weight: 750; line-height: 1.1; letter-spacing: -0.035em; color: var(--text);
-  max-width: 520px;
-}
-.login-headline em {
-  font-style: normal;
-  background: linear-gradient(100deg, #059669, #0EA5E9 55%, #0EA5E9); -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-.login-points { display: grid; gap: 14px; margin-top: 34px; max-width: 460px; }
-.login-point { display: flex; gap: 14px; align-items: flex-start; }
-.login-point-ico {
-  width: 38px; height: 38px; border-radius: 11px; flex: none; display: grid; place-items: center; color: var(--primary);
-  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-xs);
-}
-.login-point b { display: block; color: var(--text); font-weight: 600; font-size: 14px; }
-.login-point span { font-size: 13px; }
-.login-preview {
-  margin-top: 36px; max-width: 460px; padding: 16px 18px; border-radius: 16px;
-  background: rgba(255, 255, 255, 0.85); border: 1px solid var(--border);
-  backdrop-filter: blur(6px); box-shadow: var(--shadow-md);
-}
-.login-preview-title { color: var(--text); font-weight: 600; }
-.login-preview-gain { color: var(--gold); font-weight: 700; }
-.login-preview-bars { display: flex; align-items: flex-end; gap: 6px; height: 64px; margin-top: 12px; }
-.login-preview-bars span {
-  flex: 1; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, #10B981, rgba(16, 185, 129, 0.22));
-  animation: bar-rise 1.1s var(--ease) both;
-}
-.login-preview-bars span.best { background: linear-gradient(180deg, #0EA5E9, rgba(14, 165, 233, 0.28)); }
-@keyframes bar-rise { from { transform: scaleY(0.1); transform-origin: bottom; opacity: 0; } to { transform-origin: bottom; } }
-.login-foot { font-size: 12px; color: var(--text-3); }
-.login-form-col { display: grid; place-items: center; padding: 40px 24px; background: var(--bg-wash), var(--bg); background-repeat: no-repeat; }
-.login-card { width: 100%; max-width: 410px; }
-.login-card .card-body { padding: 38px 36px 32px; }
-.login-mobile-logo { display: none; }
-@media (max-width: 899px) { .login-mobile-logo { display: flex; justify-content: center; margin-bottom: 22px; } }
+.login-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--primary-grad); }
+.login-head { margin-bottom: 28px; }
+.login-head h1 { font-family: var(--font-display); font-size: 24px; font-weight: 600; color: var(--text); line-height: 1.25; }
+.login-head p { margin-top: 6px; font-size: 14px; color: var(--text-2); }
+.login-fields { display: grid; gap: 18px; }
+.login-fields .btn { margin-top: 4px; }
+.login-foot { font-size: 12px; color: var(--text-3); text-align: center; }
 
 /* dashboard welcome banner: pearl card washed with indigo and a touch of gold */
 .welcome {
@@ -1037,6 +994,404 @@ svg.icon { flex: none; display: inline-block; vertical-align: middle; }
 
 
 
+/* ===== FILE: src/styles/rich.css ===== */
+
+/* ==========================================================================
+   Rich layer: depth, texture, motion and a living navigation.
+   Loaded after app.css (see main.tsx) and refines it without replacing it.
+   Colours stay Emerald mist (#10B981 → #0EA5E9); the app stays light only.
+   1. Tokens & type   2. Canvas   3. Sidebar   4. Page header   5. Page motion
+   6. Cards & controls   7. Jobs list   8. Small screens & reduced motion
+   ========================================================================== */
+
+/* 1. Tokens & type --------------------------------------------------------- */
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --grad-a-rgb: 16, 185, 129;
+  --grad-b-rgb: 14, 165, 233;
+  --hairline: rgba(18, 21, 40, 0.08);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --dot: rgba(18, 21, 40, 0.055);
+  --lift-1: 0 1px 2px rgba(18, 21, 40, 0.05), 0 1px 1px rgba(18, 21, 40, 0.03);
+  --lift-2: 0 1px 2px rgba(18, 21, 40, 0.04), 0 4px 10px -2px rgba(18, 21, 40, 0.06), 0 12px 28px -12px rgba(18, 21, 40, 0.10);
+  --lift-3: 0 2px 4px rgba(18, 21, 40, 0.04), 0 12px 24px -6px rgba(18, 21, 40, 0.10), 0 28px 56px -24px rgba(18, 21, 40, 0.16);
+  --glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --grad-ring: linear-gradient(135deg, rgba(var(--grad-a-rgb), 0.65), rgba(var(--grad-b-rgb), 0.25) 60%, transparent);
+}
+body { font-family: var(--font); letter-spacing: 0.003em; }
+
+/* 2. Canvas: a faint dot grid with soft emerald and sky glows in the top corners */
+.shell {
+  background:
+    radial-gradient(900px 420px at 100% -10%, rgba(var(--grad-b-rgb), 0.07), transparent 60%),
+    radial-gradient(800px 400px at 20% -20%, rgba(var(--grad-a-rgb), 0.07), transparent 60%),
+    radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* 3. Sidebar --------------------------------------------------------------- */
+.sidebar-slot { z-index: 60; transition: width 0.38s var(--glide); }
+.sidebar {
+  overflow-x: hidden;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(250, 251, 252, 0.97)),
+    radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 18px 18px;
+  border-right: 1px solid var(--hairline);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.8), 4px 0 24px -18px rgba(18, 21, 40, 0.25);
+}
+.sidebar.is-collapsed { overflow: visible; }
+.sb-top { padding: 22px 18px 18px; margin: 0 6px 6px; border-bottom: 1px solid var(--border); transition: padding 0.38s var(--glide); }
+.sb-brand { display: inline-flex; border-radius: 12px; padding: 4px; margin: -4px; text-decoration: none; transition: background 0.15s; }
+.sb-brand:hover { background: var(--surface-3); }
+.sb-brand .logo-text { max-width: 200px; overflow: hidden; transition: max-width 0.38s var(--glide), opacity 0.2s ease 0.08s; }
+.sb-brand .logo { transition: gap 0.38s var(--glide); }
+
+.sb-nav { position: relative; padding: 4px 14px 8px; }
+.sb-ind {
+  position: absolute; left: 14px; right: 14px; top: 0; border-radius: 12px; pointer-events: none;
+  background: var(--surface);
+  box-shadow: var(--edge), 0 0 0 1px var(--hairline), 0 2px 4px rgba(18, 21, 40, 0.04), 0 8px 18px -10px rgba(18, 21, 40, 0.2);
+  transition: transform 0.42s var(--glide), height 0.3s var(--glide), opacity 0.2s;
+}
+.sb-ind::before {
+  content: ""; position: absolute; left: -14px; top: 11px; bottom: 11px; width: 3.5px; border-radius: 0 4px 4px 0;
+  background: var(--side-accent);
+}
+.sb-group-l { height: 34px; display: flex; align-items: flex-end; padding: 0 12px 7px; position: relative; }
+.sb-group-l .sb-label { font-size: 10.5px; font-weight: 650; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-3); }
+.sb-group-l::after {
+  content: ""; position: absolute; left: 50%; bottom: 12px; width: 18px; height: 2px; margin-left: -9px; border-radius: 2px;
+  background: var(--border-strong); opacity: 0; transition: opacity 0.2s;
+}
+.sb-link {
+  position: relative; z-index: 1; display: flex; align-items: center; gap: 12px;
+  height: 42px; padding: 0 8px; margin-bottom: 3px; border-radius: 12px;
+  color: var(--side-text); text-decoration: none; font-size: 14px; font-weight: 550;
+  transition: color 0.2s, background-color 0.2s, gap 0.38s var(--glide), padding 0.38s var(--glide);
+}
+.sb-link:not(.active):hover { background: rgba(18, 21, 40, 0.04); color: var(--text); }
+.sb-link.active { color: var(--text); font-weight: 650; }
+.sb-nav-ico {
+  position: relative; width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center;
+  color: var(--text-3); border: 1px solid transparent;
+  transition: color 0.2s, background 0.2s, transform 0.25s var(--glide), box-shadow 0.2s;
+}
+.sb-link:hover .sb-nav-ico { transform: translateX(1px); color: var(--text-2); }
+.sb-link.active .sb-nav-ico {
+  color: var(--primary); border-color: color-mix(in srgb, var(--primary) 20%, transparent);
+  background: linear-gradient(180deg, var(--surface), var(--primary-soft));
+  box-shadow: 0 2px 6px -2px rgba(var(--grad-a-rgb), 0.45);
+  animation: sb-pop-ico 0.5s var(--glide);
+}
+@keyframes sb-pop-ico { 0% { transform: scale(0.8) rotate(-8deg); } 60% { transform: scale(1.08) rotate(2deg); } }
+.sb-badge {
+  margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 99px; display: grid; place-items: center;
+  font-size: 11.5px; font-weight: 700; color: #fff; background: var(--primary-grad);
+  box-shadow: 0 3px 8px -3px rgba(var(--grad-a-rgb), 0.7);
+}
+.sb-dot { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--primary); border: 2px solid var(--surface); animation: me-pulse 1.6s infinite; }
+.sb-label {
+  display: inline-block; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: max-width 0.38s var(--glide), opacity 0.2s ease 0.08s, transform 0.3s ease;
+}
+
+/* collapsed: labels fold away, the group names turn into short rules, tooltips name each page */
+.sidebar.is-collapsed .sb-label { max-width: 0; opacity: 0; transform: translateX(-6px); transition: max-width 0.38s var(--glide), opacity 0.12s, transform 0.2s; }
+.sidebar.is-collapsed .sb-brand .logo-text { max-width: 0; opacity: 0; transition: max-width 0.38s var(--glide), opacity 0.12s; }
+.sidebar.is-collapsed .sb-brand .logo { gap: 0; }
+.sidebar.is-collapsed .sb-top { padding-left: 10px; padding-right: 10px; display: flex; justify-content: center; }
+.sidebar.is-collapsed .sb-link { gap: 0; padding: 0 9px; }
+.sidebar.is-collapsed .sb-badge { display: none; }
+.sidebar.is-collapsed .sb-group-l::after { opacity: 1; }
+
+.sidebar [data-tip] { position: relative; }
+.sidebar.is-collapsed [data-tip]::after, .sb-toggle[data-tip]::after {
+  content: attr(data-tip); position: absolute; left: calc(100% + 14px); top: 50%; z-index: 80; pointer-events: none; white-space: nowrap;
+  padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: #fff; background: #151933;
+  box-shadow: 0 8px 20px -6px rgba(18, 21, 40, 0.35); opacity: 0; transform: translate(-4px, -50%); transition: opacity 0.15s, transform 0.2s;
+}
+.sidebar.is-collapsed [data-tip]:hover::after, .sidebar.is-collapsed [data-tip]:focus-visible::after,
+.sb-toggle[data-tip]:hover::after { opacity: 1; transform: translate(0, -50%); transition-delay: 0.12s; }
+.sb-toggle[data-tip]::after { left: calc(100% + 10px); }
+
+/* the collapse handle: a small round button on the menu's edge */
+.sb-toggle {
+  position: absolute; top: 34px; right: -13px; z-index: 5; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer; padding: 0;
+  box-shadow: 0 1px 2px rgba(18, 21, 40, 0.08), 0 4px 10px -4px rgba(18, 21, 40, 0.18);
+  transition: color 0.15s, border-color 0.15s, box-shadow 0.2s, transform 0.2s;
+}
+.sb-toggle:hover {
+  color: var(--primary); border-color: color-mix(in srgb, var(--primary) 35%, var(--border)); transform: scale(1.08);
+  box-shadow: 0 0 0 4px rgba(var(--grad-a-rgb), 0.12), 0 4px 12px -4px rgba(var(--grad-a-rgb), 0.5);
+}
+
+/* user card at the bottom, with a small menu that pops up */
+.sb-user { position: relative; margin-top: auto; padding: 12px 14px 14px; border-top: 1px solid var(--border); }
+.sb-user-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border-radius: 12px; border: 1px solid transparent; background: none;
+  cursor: pointer; text-align: left; font: inherit; color: var(--text);
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, gap 0.38s var(--glide), padding 0.38s var(--glide);
+}
+.sb-user-btn:hover, .sb-user-btn.on { background: var(--surface); border-color: var(--border); box-shadow: var(--lift-1); }
+.sidebar.is-collapsed .sb-user-btn { gap: 0; padding: 8px 7px; }
+.sb-avatar { position: relative; display: inline-grid; flex: none; }
+.sb-online { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--success); border: 2px solid var(--surface); }
+.sb-user-t { display: grid; gap: 1px; flex: 1; min-width: 0; line-height: 1.3; }
+.sb-user-t b { font-size: 13.5px; font-weight: 600; }
+.sb-user-t small { font-size: 11.5px; color: var(--text-2); text-transform: capitalize; }
+.sb-user-chev { color: var(--text-3); display: grid; place-items: center; transition: transform 0.25s; }
+.sb-user-btn.on .sb-user-chev { transform: rotate(180deg); }
+.sb-user-menu {
+  position: absolute; left: 14px; bottom: calc(100% + 6px); width: 232px; z-index: 90; padding: 6px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-md); display: grid; gap: 1px;
+  transform-origin: bottom left; animation: sb-pop 0.22s var(--glide);
+}
+@keyframes sb-pop { from { opacity: 0; transform: translateY(6px) scale(0.97); } }
+.sb-user-menu-h { display: flex; align-items: center; gap: 10px; padding: 8px 8px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+.sb-user-menu-h b { font-size: 13.5px; }
+.sb-user-menu-h small { font-size: 11.5px; color: var(--text-2); text-transform: capitalize; }
+.sb-user-menu button {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  font: inherit; font-size: 13.5px; color: var(--text-2); text-align: left; transition: background 0.12s, color 0.12s;
+}
+.sb-user-menu button .icon { color: var(--text-3); }
+.sb-user-menu button:hover { background: var(--surface-3); color: var(--text); }
+.sb-user-menu button.danger:hover { background: var(--error-soft); color: var(--error); }
+.sb-user-menu button.danger:hover .icon { color: var(--error); }
+.sb-user-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+
+/* 4. Page header: frosted glass, an icon tile with a gradient ring, a gradient underline */
+.ph {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: 20px; padding: 18px 32px; min-height: 86px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px);
+  border-bottom: 1px solid var(--hairline);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 6px 20px -16px rgba(18, 21, 40, 0.25);
+}
+.ph::after {
+  content: ""; position: absolute; left: 32px; right: 32px; bottom: -1px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, rgba(var(--grad-a-rgb), 0.6), rgba(var(--grad-b-rgb), 0.35) 22%, transparent 55%);
+}
+.ph-sheen {
+  position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; pointer-events: none; opacity: 0;
+  background: var(--primary-grad); animation: ph-sheen 0.9s var(--glide) 0.05s both;
+}
+@keyframes ph-sheen { 0% { opacity: 0; transform: scaleX(0); transform-origin: left; } 30% { opacity: 1; } 100% { opacity: 0; transform: scaleX(1); transform-origin: left; } }
+.ph-main { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
+.ph-ico {
+  position: relative; width: 50px; height: 50px; border-radius: 15px; display: grid; place-items: center; flex: none; color: var(--primary);
+  background: linear-gradient(160deg, var(--surface) 30%, var(--primary-soft));
+  box-shadow: var(--edge), 0 0 0 1px var(--hairline), var(--lift-2);
+  animation: ph-ico 0.6s var(--glide) both;
+}
+.ph-ico::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.2px; pointer-events: none; background: var(--grad-ring);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+@keyframes ph-ico { 0% { opacity: 0; transform: scale(0.7) rotate(-8deg); } 60% { opacity: 1; transform: scale(1.06) rotate(2deg); } 100% { transform: none; } }
+.ph-t { min-width: 0; display: grid; gap: 2px; }
+.ph-t > * { animation: me-rise 0.55s var(--glide) both; }
+.ph-t > :nth-child(2) { animation-delay: 0.05s; }
+.ph-t > :nth-child(3) { animation-delay: 0.1s; }
+.ph-crumbs { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+.ph-crumbs a { color: var(--text-2); text-decoration: none; }
+.ph-crumbs a:hover { color: var(--primary); }
+.ph-crumbs > span { color: var(--text-2); font-weight: 550; }
+.ph h1 {
+  margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ph p { margin: 0; font-size: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph-side { display: flex; align-items: center; gap: 10px; flex: none; }
+.ph-state {
+  display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 14px 0 4px; border-radius: 11px;
+  border: 1px solid var(--hairline); background: rgba(255, 255, 255, 0.85); box-shadow: var(--edge), var(--lift-1);
+  font-size: 13px; color: var(--text-2); text-decoration: none; transition: box-shadow 0.2s, transform 0.2s var(--glide);
+}
+.ph-state:hover { transform: translateY(-1px); box-shadow: var(--edge), var(--lift-2); }
+.ph-state-l {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 3px 8px;
+}
+.ph-state-v b { color: var(--text); font-weight: 700; }
+.ph-state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.15); }
+.ph-state.is-busy .ph-state-dot { background: var(--primary); animation: me-pulse 1.4s infinite; }
+@keyframes me-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(var(--grad-a-rgb), 0.45); }
+  70% { box-shadow: 0 0 0 7px rgba(var(--grad-a-rgb), 0); }
+  100% { box-shadow: 0 0 0 0 rgba(var(--grad-a-rgb), 0); }
+}
+
+/* the old top bar and in-page hero are replaced by the header above */
+.topbar, .page-hero { display: none; }
+
+/* 5. Page motion: each block glides up out of a soft blur, one after another */
+@keyframes me-rise { from { opacity: 0; transform: translateY(8px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+.page { animation: none; padding-top: 26px; }
+.page-body > div > * { animation: me-rise 0.55s var(--glide) both; }
+.page-body > div > :nth-child(1) { animation-delay: 0.04s; }
+.page-body > div > :nth-child(2) { animation-delay: 0.1s; }
+.page-body > div > :nth-child(3) { animation-delay: 0.16s; }
+.page-body > div > :nth-child(4) { animation-delay: 0.22s; }
+.page-body > div > :nth-child(n+5) { animation-delay: 0.27s; }
+.stat-row > .stat, .jt-stats > * { animation: me-rise 0.55s var(--glide) both; }
+.stat-row > :nth-child(2), .jt-stats > :nth-child(2) { animation-delay: 0.06s; }
+.stat-row > :nth-child(3), .jt-stats > :nth-child(3) { animation-delay: 0.12s; }
+.stat-row > :nth-child(4), .jt-stats > :nth-child(4) { animation-delay: 0.18s; }
+.stat-row > :nth-child(n+5) { animation-delay: 0.24s; }
+
+/* 6. Cards & controls ------------------------------------------------------ */
+.card { border-color: var(--hairline); border-radius: 18px; box-shadow: var(--edge), var(--lift-2); }
+.card-flat { box-shadow: var(--edge); }
+.card > .table-wrap .table th:first-child { border-top-left-radius: 18px; }
+.card > .table-wrap .table th:last-child { border-top-right-radius: 18px; }
+.card-head.has-ico { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.card-head.has-ico .card-title::before { display: none; }
+.card-ico {
+  width: 36px; height: 36px; border-radius: 11px; flex: none; display: grid; place-items: center; color: var(--primary);
+  background: linear-gradient(160deg, var(--surface) 20%, var(--primary-soft));
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent); box-shadow: 0 2px 6px -2px rgba(var(--grad-a-rgb), 0.35);
+}
+.card-ico.sky { color: var(--accent); background: linear-gradient(160deg, var(--surface) 20%, var(--accent-soft)); border-color: var(--accent-line); box-shadow: 0 2px 6px -2px rgba(var(--grad-b-rgb), 0.35); }
+.card-ico.gold { color: var(--warning); background: linear-gradient(160deg, var(--surface) 20%, var(--warning-soft)); border-color: var(--warning-line); box-shadow: 0 2px 6px -2px rgba(184, 101, 10, 0.3); }
+
+.stat { border-color: var(--hairline); border-radius: 18px; box-shadow: var(--edge), var(--lift-2); }
+.stat:hover { box-shadow: var(--edge), var(--lift-3); }
+.stat-ico { width: 36px; height: 36px; border-radius: 11px; box-shadow: 0 2px 6px -3px color-mix(in srgb, var(--tone) 60%, transparent); }
+.stat-value { font-size: 30px; }
+
+.welcome { border-radius: 22px; box-shadow: 0 24px 48px -26px rgba(5, 120, 87, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+
+/* buttons: depth on the main actions and a light sheen that sweeps across on hover */
+.btn-outline { border-color: var(--border-strong); box-shadow: var(--edge), var(--lift-1); }
+.btn-solid { overflow: hidden; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 16px -6px rgba(var(--grad-a-rgb), 0.65); }
+.btn-solid::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 30%; transform: skewX(-20deg); pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent); transition: left 0.7s ease;
+}
+.btn-solid:hover::after { left: 120%; }
+
+/* inputs: soft inset, crisp focus */
+.input { box-shadow: inset 0 1px 2px rgba(18, 21, 40, 0.04); }
+.input:focus { box-shadow: 0 0 0 4px rgba(var(--grad-a-rgb), 0.14), inset 0 1px 2px rgba(18, 21, 40, 0.03); }
+.segmented, .tabs { background: linear-gradient(180deg, var(--surface-3), var(--surface-2)); box-shadow: inset 0 1px 2px rgba(18, 21, 40, 0.06); border-color: var(--hairline); }
+.seg.is-active, .tab.is-active { box-shadow: 0 1px 2px rgba(18, 21, 40, 0.1), 0 2px 6px -2px rgba(18, 21, 40, 0.12), 0 0 0 1px rgba(18, 21, 40, 0.04); }
+
+/* tables: a gradient tick on the hovered row */
+.table-hover tbody tr td:first-child { position: relative; }
+.table-hover tbody tr:hover td:first-child::before {
+  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--side-accent);
+}
+.card-body .table-hover tbody tr:hover td:first-child::before { display: none; }
+
+/* GPU tiles light up with their load */
+.gpu { border-color: var(--hairline); background: linear-gradient(180deg, var(--surface), var(--surface-2)); box-shadow: var(--edge), var(--lift-1); }
+.gpu-meter { height: 4px; box-shadow: 0 0 8px rgba(var(--grad-a-rgb), 0.5); }
+.server-ico { width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(160deg, var(--surface) 20%, var(--primary-soft)); box-shadow: 0 2px 6px -2px rgba(var(--grad-a-rgb), 0.35); }
+
+.empty {
+  border-color: var(--border-strong);
+  background:
+    radial-gradient(420px 160px at 50% 0%, rgba(var(--grad-a-rgb), 0.07), transparent 70%),
+    radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 16px 16px, var(--surface-2);
+}
+
+/* 7. Jobs list: status tiles that filter, rows with a coloured edge --------- */
+.jt-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.jt-stat {
+  --c: var(--primary); --bg: var(--primary-soft);
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px;
+  border: 1px solid var(--hairline); background: var(--surface); box-shadow: var(--edge), var(--lift-1);
+  cursor: pointer; text-align: left; font: inherit; color: var(--text);
+  transition: border-color 0.15s, box-shadow 0.2s, transform 0.2s var(--glide);
+}
+.jt-stat::after {
+  content: ""; position: absolute; right: -36px; top: -36px; width: 110px; height: 110px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--c) 14%, transparent), transparent 70%);
+}
+.jt-stat:hover { transform: translateY(-2px); box-shadow: var(--edge), var(--lift-2); }
+.jt-stat.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 10px 24px -14px color-mix(in srgb, var(--c) 70%, transparent); }
+.jt-stat.run { --c: var(--accent); --bg: var(--accent-soft); }
+.jt-stat.ok { --c: var(--success); --bg: var(--success-soft); }
+.jt-stat.bad { --c: var(--error); --bg: var(--error-soft); }
+.jt-stat-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--bg); color: var(--c); flex: none; }
+.jt-stat b { display: block; font-family: var(--font-display); font-size: 26px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.jt-stat small { font-size: 12.5px; color: var(--text-2); font-weight: 550; }
+
+.jl-card { overflow: hidden; }
+.jl-bar { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; background: linear-gradient(180deg, var(--surface), var(--surface-2)); }
+.jl-search { position: relative; width: 280px; max-width: 100%; }
+.jl-search .icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.jl-search .input { padding-left: 34px; }
+.jl-count { font-size: 13px; color: var(--text-2); }
+.jl-count b { color: var(--text); }
+
+.jl-list { list-style: none; margin: 0; padding: 0; }
+.jl-row {
+  --c: var(--accent);
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center;
+  padding: 16px 18px 16px 20px; border-bottom: 1px solid var(--border); cursor: pointer; outline: none;
+  animation: me-rise 0.4s var(--glide) both; transition: background-color 0.15s;
+}
+.jl-row:last-child { border-bottom: 0; }
+.jl-row::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3.5px; border-radius: 0 4px 4px 0; background: var(--c); opacity: 0.9; transition: top 0.2s, bottom 0.2s; }
+.jl-row:hover, .jl-row:focus-visible { background: color-mix(in srgb, var(--c) 4%, var(--surface)); }
+.jl-row:hover::before, .jl-row:focus-visible::before { top: 6px; bottom: 6px; }
+.jl-row.ok { --c: var(--success); }
+.jl-row.warn { --c: var(--warning); }
+.jl-row.bad { --c: var(--error); }
+.jl-row.wait, .jl-row.off { --c: var(--border-strong); }
+.jl-ico {
+  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  color: var(--c); background: color-mix(in srgb, var(--c) 11%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent);
+}
+.jl-row.wait .jl-ico, .jl-row.off .jl-ico { color: var(--text-2); }
+.jl-row.run .jl-ico { animation: me-pulse 1.6s infinite; }
+.jl-main { display: grid; gap: 5px; min-width: 0; }
+.jl-top { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.jl-name { font-size: 15px; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.jl-id { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); background: var(--surface-3); padding: 1px 7px; border-radius: 6px; }
+.jl-path { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jl-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--text-2); }
+.jl-meta span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.jl-meta .icon { color: var(--text-3); }
+.jl-meta b { color: var(--text); font-weight: 600; }
+.jl-phase { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block !important; }
+.jl-side { display: flex; align-items: center; gap: 18px; }
+.jl-best { text-align: right; width: 110px; }
+.jl-best b { display: block; font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.jl-best.has b { background: var(--primary-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.jl-best small { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.jl-chips { display: grid; gap: 6px; justify-items: end; width: 150px; }
+.jl-go { color: var(--text-3); transition: transform 0.2s var(--glide), color 0.2s; }
+.jl-row:hover .jl-go { transform: translateX(3px); color: var(--primary); }
+
+/* 8. Small screens & reduced motion ---------------------------------------- */
+@media (max-width: 1100px) { .ph p { display: none; } .ph { padding: 14px 20px; min-height: 72px; } .ph::after { left: 20px; right: 20px; } }
+@media (max-width: 899px) {
+  .ph { gap: 12px; padding: 10px 14px; min-height: 62px; }
+  .ph-ico { width: 40px; height: 40px; border-radius: 12px; }
+  .ph h1 { font-size: 19px; }
+  .ph-state-v { display: none; }
+  .ph-state { padding-right: 10px; }
+  .jt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jl-row { grid-template-columns: auto minmax(0, 1fr); }
+  .jl-side { grid-column: 2; justify-content: space-between; }
+  .jl-go { display: none; }
+}
+@media (max-width: 599px) { .ph-ico { display: none; } .jl-best { text-align: left; } }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-slot, .sidebar *, .sb-ind { transition: none !important; }
+}
+
+
+
+
 /* ===== FILE: src/ui/index.tsx ===== */
 
 // The app's own UI kit: small components over hand-written CSS (src/styles). It replaces @mui/material.
@@ -1121,7 +1476,22 @@ export function CardBody({ className, as: As = "div", ...rest }: HTMLAttributes<
 }
 
 /** Card heading: a title, an optional muted line under it and actions on the right. */
-export function CardHeader({ title, sub, right, className }: { title: ReactNode; sub?: ReactNode; right?: ReactNode; className?: string }) {
+/** With `icon`, the title gets an icon tile on its left and a rule underneath (iconTone: "sky" or "gold" recolours the tile). */
+export function CardHeader({ title, sub, right, className, icon, iconTone }: {
+  title: ReactNode; sub?: ReactNode; right?: ReactNode; className?: string; icon?: ReactNode; iconTone?: "sky" | "gold";
+}) {
+  if (icon) {
+    return (
+      <div className={cx("card-head has-ico", className)}>
+        <span className={cx("card-ico", iconTone)}>{icon}</span>
+        <div className="grow minw0">
+          <div className="card-title">{title}</div>
+          {sub && <div className="text-sm muted truncate">{sub}</div>}
+        </div>
+        {right}
+      </div>
+    );
+  }
   return (
     <div className={cx("card-head", className)}>
       <div className="row" style={{ gap: 8 }}>
@@ -1497,84 +1867,143 @@ export const ClockIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7
 
 /* ===== FILE: src/components/layout/AppShell.tsx ===== */
 
-import { Suspense, useState, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Avatar, Drawer, IconButton, Loading, useUp } from "../../ui";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Avatar, cx, Drawer, IconButton, Loading, useUp } from "../../ui";
 import {
-  AddCircleIcon, BookIcon, ChevronRightIcon, DashboardIcon, DocumentIcon, ExploreIcon, InsightsIcon, ListIcon, LogoutIcon,
-  MenuIcon, SettingsIcon,
+  AddCircleIcon, BookIcon, ChevronLeftIcon, ChevronRightIcon, DashboardIcon, DocumentIcon, ExpandLessIcon, ExploreIcon,
+  InsightsIcon, ListIcon, LogoutIcon, MenuIcon, SettingsIcon, TuneIcon,
 } from "../../ui/icons";
 import Logo, { APP_NAME } from "./Logo";
 import { useLogout, useMe } from "../../hooks/useAuth";
+import { get } from "../../api/client";
+import type { Job } from "../../api/jobs";
 
 const WIDTH = 264;
-const NAV: { group: string; items: { to: string; label: string; icon: ReactNode }[] }[] = [
-  { group: "Overview", items: [{ to: "/", label: "Dashboard", icon: <DashboardIcon size={16} /> }] },
+const COLLAPSED = 80;
+const KEY = "me-sidebar";
+const ACTIVE = ["queued", "preparing", "running"];
+
+type NavItem = { to: string; label: string; icon: (s: number) => ReactNode };
+const NAV: { group: string; items: NavItem[] }[] = [
+  { group: "Overview", items: [{ to: "/", label: "Dashboard", icon: (s) => <DashboardIcon size={s} /> }] },
   {
     group: "Evaluate",
     items: [
-      { to: "/submit", label: "Submit job", icon: <AddCircleIcon size={16} /> },
-      { to: "/jobs", label: "Jobs", icon: <ListIcon size={16} /> },
-      { to: "/explorer", label: "Trial explorer", icon: <ExploreIcon size={16} /> },
+      { to: "/submit", label: "Submit job", icon: (s) => <AddCircleIcon size={s} /> },
+      { to: "/jobs", label: "Jobs", icon: (s) => <ListIcon size={s} /> },
+      { to: "/explorer", label: "Trial explorer", icon: (s) => <ExploreIcon size={s} /> },
     ],
   },
   {
     group: "Insights",
     items: [
-      { to: "/metrics", label: "Metrics", icon: <InsightsIcon size={16} /> },
-      { to: "/reports", label: "Reports", icon: <DocumentIcon size={16} /> },
-      { to: "/recipes", label: "Recipes", icon: <BookIcon size={16} /> },
+      { to: "/metrics", label: "Metrics", icon: (s) => <InsightsIcon size={s} /> },
+      { to: "/reports", label: "Reports", icon: (s) => <DocumentIcon size={s} /> },
+      { to: "/recipes", label: "Recipes", icon: (s) => <BookIcon size={s} /> },
     ],
   },
-  { group: "Admin", items: [{ to: "/settings", label: "Settings", icon: <SettingsIcon size={16} /> }] },
+  { group: "Admin", items: [{ to: "/settings", label: "Settings", icon: (s) => <SettingsIcon size={s} /> }] },
 ];
 
-/** Title, section and one line on what each page is for (shown in the page hero and the breadcrumb). */
-const PAGES: Record<string, { title: string; section: string; sub?: string }> = {
-  "/": { title: "Dashboard", section: "Overview" },
-  "/submit": { title: "Submit a job", section: "Evaluate", sub: "Point Model Eval at a model and it deploys, benchmarks and tunes it for you." },
-  "/jobs": { title: "Jobs", section: "Evaluate", sub: "Every evaluation run, its progress and its verdict." },
-  "/explorer": { title: "Trial explorer", section: "Evaluate", sub: "Compare trials side by side across jobs and configurations." },
-  "/metrics": { title: "Utilization metrics", section: "Insights", sub: "How well the fleet is used, week over week." },
-  "/reports": { title: "Reports", section: "Insights", sub: "Release reports for finished evaluations." },
-  "/recipes": { title: "Recipe library", section: "Insights", sub: "Proven serving configurations, ready to reuse." },
-  "/settings": { title: "Settings", section: "Admin", sub: "Servers, checks and evaluation defaults." },
+/** Title, section, icon and one line on what each page is for (shown in the page header). */
+const PAGES: Record<string, { title: string; section: string; sub: string; icon: (s: number) => ReactNode }> = {
+  "/": { title: "Dashboard", section: "Overview", sub: "Your fleet, running jobs and latest results at a glance.", icon: (s) => <DashboardIcon size={s} /> },
+  "/submit": { title: "Submit a job", section: "Evaluate", sub: "Point Model Eval at a model and it deploys, benchmarks and tunes it for you.", icon: (s) => <AddCircleIcon size={s} /> },
+  "/jobs": { title: "Jobs", section: "Evaluate", sub: "Every evaluation run, its progress and its verdict.", icon: (s) => <ListIcon size={s} /> },
+  "/explorer": { title: "Trial explorer", section: "Evaluate", sub: "Compare trials side by side across jobs and configurations.", icon: (s) => <ExploreIcon size={s} /> },
+  "/metrics": { title: "Utilization metrics", section: "Insights", sub: "How well the fleet is used, week over week.", icon: (s) => <InsightsIcon size={s} /> },
+  "/reports": { title: "Reports", section: "Insights", sub: "Release reports for finished evaluations.", icon: (s) => <DocumentIcon size={s} /> },
+  "/recipes": { title: "Recipe library", section: "Insights", sub: "Proven serving configurations, ready to reuse.", icon: (s) => <BookIcon size={s} /> },
+  "/settings": { title: "Settings", section: "Admin", sub: "Servers, checks and evaluation defaults.", icon: (s) => <SettingsIcon size={s} /> },
 };
 
-function SideNav({ onNavigate }: { onNavigate?: () => void }) {
+/** Jobs in progress, for the badge in the menu and the header (shares the dashboard's cached list). */
+function useActiveCount() {
+  const { data } = useQuery({ queryKey: ["jobs", "all"], queryFn: () => get<Job[]>("/jobs?status=all"), refetchInterval: 15_000 });
+  return (data ?? []).filter((j) => ACTIVE.includes(j.status)).length;
+}
+
+function UserCard({ collapsed }: { collapsed: boolean }) {
   const { data: me } = useMe();
   const logout = useLogout();
   const navigate = useNavigate();
-  const initials = (me?.display_name || me?.username || "?").slice(0, 2).toUpperCase();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", h); document.addEventListener("keydown", k);
+    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); };
+  }, [open]);
+  const name = me?.display_name || me?.username || "";
+  const initials = (name || "?").slice(0, 2).toUpperCase();
   return (
-    <nav className="sidebar" aria-label="Main">
-      <div className="brand">
-        <Logo size={36} tagline />
-      </div>
-      {NAV.map((g) => (
-        <div key={g.group} className="nav-group">
-          <div className="nav-label">{g.group}</div>
-          {g.items.map((it) => (
-            <NavLink key={it.to} to={it.to} end={it.to === "/"} onClick={onNavigate} className="nav-item">
-              <span className="nav-ico">{it.icon}</span>
-              <span>{it.label}</span>
-            </NavLink>
-          ))}
-        </div>
-      ))}
-      <div className="sidebar-foot">
-        <div className="side-user">
-          <Avatar size={34}>{initials}</Avatar>
-          <div className="grow">
-            <div className="side-user-name truncate">{me?.display_name || me?.username}</div>
-            {me?.role && <div className="side-user-role">{me.role}</div>}
+    <div className="sb-user" ref={ref}>
+      {open && (
+        <div className="sb-user-menu" role="menu">
+          <div className="sb-user-menu-h">
+            <Avatar size={30}>{initials}</Avatar>
+            <div className="minw0"><b className="truncate block">{name}</b>{me?.role && <small>{me.role}</small>}</div>
           </div>
-          <IconButton label="Log out" onClick={() => logout.mutate(undefined, { onSuccess: () => navigate("/login") })}>
-            <LogoutIcon size={17} />
-          </IconButton>
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate("/settings"); }}>
+            <TuneIcon size={15} />Settings
+          </button>
+          <div className="sb-user-sep" />
+          <button type="button" role="menuitem" className="danger"
+            onClick={() => { setOpen(false); logout.mutate(undefined, { onSuccess: () => navigate("/login") }); }}>
+            <LogoutIcon size={15} />Log out
+          </button>
         </div>
-        <div className="side-version"><span>Deploy · evaluate · tune</span><span>{APP_NAME}</span></div>
+      )}
+      <button type="button" className={cx("sb-user-btn", open && "on")} onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu" aria-expanded={open} data-tip={collapsed && !open ? name : undefined}>
+        <span className="sb-avatar"><Avatar size={34}>{initials}</Avatar><i className="sb-online" aria-label="Online" /></span>
+        <span className="sb-user-t sb-label"><b className="truncate">{name}</b>{me?.role && <small>{me.role}</small>}</span>
+        <span className="sb-user-chev sb-label"><ExpandLessIcon size={15} /></span>
+      </button>
+    </div>
+  );
+}
+
+function SideNav({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
+  const { pathname } = useLocation();
+  const active = useActiveCount();
+  const navRef = useRef<HTMLDivElement>(null);
+  const [ind, setInd] = useState<{ top: number; h: number } | null>(null);
+  // the white card behind the active page glides to it
+  useLayoutEffect(() => {
+    const el = navRef.current?.querySelector<HTMLElement>("a.active");
+    setInd(el ? { top: el.offsetTop, h: el.offsetHeight } : null);
+  }, [pathname, collapsed]);
+  return (
+    <nav className={cx("sidebar", collapsed && "is-collapsed")} aria-label="Main">
+      <div className="sb-top">
+        <Link to="/" className="sb-brand" onClick={onNavigate} title="Dashboard"><Logo size={36} tagline /></Link>
       </div>
+      <div className="sb-nav" ref={navRef}>
+        <span className="sb-ind" aria-hidden="true"
+          style={{ transform: `translateY(${ind?.top ?? 0}px)`, height: ind?.h ?? 42, opacity: ind ? 1 : 0 }} />
+        {NAV.map((g) => (
+          <div key={g.group} className="sb-group">
+            <div className="sb-group-l"><span className="sb-label">{g.group}</span></div>
+            {g.items.map((it) => {
+              const badge = it.to === "/jobs" && active > 0;
+              return (
+                <NavLink key={it.to} to={it.to} end={it.to === "/"} onClick={onNavigate} className="sb-link"
+                  data-tip={badge ? `${it.label} · ${active} in progress` : it.label} aria-label={it.label}>
+                  <span className="sb-nav-ico">{it.icon(17)}{badge && collapsed && <i className="sb-dot" />}</span>
+                  <span className="sb-label">{it.label}</span>
+                  {badge && <span className="sb-badge num sb-label" title={`${active} in progress`}>{active}</span>}
+                </NavLink>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <UserCard collapsed={collapsed} />
     </nav>
   );
 }
@@ -1582,52 +2011,75 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
 export default function AppShell() {
   const wide = useUp("md");
   const [open, setOpen] = useState(false);
-  const { data: me } = useMe();
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(KEY) === "collapsed");
+  useEffect(() => { localStorage.setItem(KEY, collapsed ? "collapsed" : "open"); }, [collapsed]);
+  // Ctrl/Cmd + B folds the menu to icons and back
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); setCollapsed((c) => !c); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  const active = useActiveCount();
   const { pathname } = useLocation();
-  const initials = (me?.display_name || me?.username || "?").slice(0, 2).toUpperCase();
   const page = PAGES[pathname];
-  // job / trial pages show "#id · model" in their own header, so only the breadcrumb names them
-  const crumb = page ?? (pathname.startsWith("/jobs/") ? { title: "Job details", section: "Evaluate" }
-    : pathname.startsWith("/trials/") ? { title: "Trial details", section: "Evaluate" } : { title: APP_NAME, section: "" });
+  // job / trial pages show "#id · model" in their own header, so the page header only names the kind of page
+  const head = page ?? (pathname.startsWith("/jobs/")
+    ? { title: "Job details", section: "Evaluate", sub: "Progress, trials and the verdict for one evaluation.", icon: (s: number) => <ListIcon size={s} /> }
+    : pathname.startsWith("/trials/")
+      ? { title: "Trial details", section: "Evaluate", sub: "One configuration: how it ran and what it scored.", icon: (s: number) => <ExploreIcon size={s} /> }
+      : { title: APP_NAME, section: "", sub: "", icon: (s: number) => <DashboardIcon size={s} /> });
+  const isCollapsed = wide && collapsed;
 
   return (
     <div className="shell">
       {wide ? (
-        <div className="sidebar-slot" style={{ width: WIDTH }}><SideNav /></div>
+        <div className={cx("sidebar-slot", isCollapsed && "is-collapsed")} style={{ width: isCollapsed ? COLLAPSED : WIDTH }}>
+          <SideNav collapsed={isCollapsed} />
+          <button type="button" className="sb-toggle" onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? "Expand menu" : "Collapse menu"} aria-expanded={!collapsed}
+            data-tip={collapsed ? "Expand (Ctrl+B)" : "Collapse (Ctrl+B)"}>
+            {collapsed ? <ChevronRightIcon size={14} /> : <ChevronLeftIcon size={14} />}
+          </button>
+        </div>
       ) : (
         <Drawer open={open} onClose={() => setOpen(false)} width={WIDTH}>
           <SideNav onNavigate={() => setOpen(false)} />
         </Drawer>
       )}
       <div className="main-col">
-        <header className="topbar">
-          {!wide && (
-            <IconButton label="Open menu" onClick={() => setOpen(true)} style={{ marginLeft: -6 }}><MenuIcon size={20} /></IconButton>
-          )}
-          <div className="crumbs truncate">
-            {wide && <><span>{APP_NAME}</span><ChevronRightIcon size={14} /></>}
-            {wide && crumb.section && <><span>{crumb.section}</span><ChevronRightIcon size={14} /></>}
-            <b className="truncate">{crumb.title}</b>
-          </div>
-          <div className="top-actions">
-            <span className="live-pill"><span className="dot" />Live updates</span>
-            {!wide && <span className="user-chip" style={{ padding: 2 }}><Avatar size={30}>{initials}</Avatar></span>}
-          </div>
-        </header>
-        <main className="page" key={pathname}>
-          {page && pathname !== "/" && (
-            <div className="page-hero">
-              <div className="page-hero-text">
-                <div className="eyebrow">{page.section}</div>
-                <h1 className="page-title">{page.title}</h1>
-                {page.sub && <p className="page-sub">{page.sub}</p>}
-              </div>
+        <header className="ph">
+          {!wide && <IconButton label="Open menu" onClick={() => setOpen(true)} style={{ marginLeft: -6 }}><MenuIcon size={20} /></IconButton>}
+          <div className="ph-main" key={pathname}>
+            <span className="ph-ico">{head.icon(22)}</span>
+            <div className="ph-t">
+              {wide && (
+                <div className="ph-crumbs">
+                  <Link to="/">{APP_NAME}</Link>
+                  {head.section && <><ChevronRightIcon size={12} /><span>{head.section}</span></>}
+                </div>
+              )}
+              <h1>{head.title}</h1>
+              {head.sub && <p>{head.sub}</p>}
             </div>
-          )}
-          {/* pages load on first visit (see App.tsx); the menu and top bar stay while one loads */}
-          <Suspense fallback={<Loading pad={64} />}>
-            <Outlet />
-          </Suspense>
+          </div>
+          <div className="ph-side">
+            <Link to="/jobs" className={cx("ph-state", active > 0 && "is-busy")} title="Jobs refresh live">
+              <span className="ph-state-l">Live</span>
+              <span className="ph-state-dot" />
+              <span className="ph-state-v">{active > 0 ? <><b className="num">{active}</b> in progress</> : "All quiet"}</span>
+            </Link>
+          </div>
+          <span className="ph-sheen" key={`s${pathname}`} aria-hidden="true" />
+        </header>
+        <main className="page">
+          {/* pages load on first visit (see App.tsx); the menu and header stay while one loads */}
+          <div className="page-body" key={pathname}>
+            <Suspense fallback={<Loading pad={64} />}>
+              <Outlet />
+            </Suspense>
+          </div>
         </main>
       </div>
     </div>
@@ -1829,9 +2281,8 @@ export const pctChange = (v: number, ref: number) => (ref ? (v / ref - 1) * 100 
 
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Alert, Button, Card, CardBody, TextField } from "../../ui";
+import { Alert, Button, TextField } from "../../ui";
 import Logo, { APP_NAME } from "../../components/layout/Logo";
-import { GaugeIcon, RocketIcon, ShieldIcon } from "../../ui/icons";
 import { useLogin, useMe } from "../../hooks/useAuth";
 
 export default function LoginPage() {
@@ -1853,64 +2304,30 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="login">
-      <aside className="login-art">
-        <Logo size={40} tagline />
-        <div>
-          <h2 className="login-headline">Evaluate, tune and ship LLM serving <em>with confidence.</em></h2>
-          <div className="login-points">
-            <div className="login-point">
-              <span className="login-point-ico"><RocketIcon size={18} /></span>
-              <div><b>Automated tuning</b><span>Trials search serving configs for the best throughput per GPU.</span></div>
-            </div>
-            <div className="login-point">
-              <span className="login-point-ico"><ShieldIcon size={18} /></span>
-              <div><b>Accuracy guardrails</b><span>Every candidate is checked against the base model before it counts.</span></div>
-            </div>
-            <div className="login-point">
-              <span className="login-point-ico"><GaugeIcon size={18} /></span>
-              <div><b>Clear verdicts</b><span>Release, conditional or hold, with the report to back it up.</span></div>
-            </div>
+    <main className="login">
+      <div className="login-inner">
+        <div className="login-logo"><Logo size={40} /></div>
+        <form className="login-card" onSubmit={submit} noValidate>
+          <header className="login-head">
+            <h1>Sign in</h1>
+            <p>Welcome back to {APP_NAME}.</p>
+          </header>
+          <div className="login-fields">
+            <TextField label="Username" autoComplete="username" autoFocus value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              error={touched && !username.trim()} helperText={touched && !username.trim() ? "Enter your username" : undefined} />
+            <TextField label="Password" type="password" autoComplete="current-password" value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              error={touched && !password} helperText={touched && !password ? "Enter your password" : undefined} />
+            {login.isError && !missing && <Alert tone="error">{(login.error as Error).message}</Alert>}
+            <Button type="submit" variant="solid" fullWidth size="lg" disabled={login.isPending}>
+              {login.isPending ? "Signing in…" : "Sign in"}
+            </Button>
           </div>
-          <div className="login-preview" aria-hidden="true">
-            <div className="row" style={{ justifyContent: "space-between", fontSize: 12 }}>
-              <span className="login-preview-title">Best so far · tok/s/GPU</span>
-              <span className="login-preview-gain">+38%</span>
-            </div>
-            <div className="login-preview-bars">
-              {[34, 42, 40, 55, 52, 63, 70, 68, 82, 94].map((h, i) => (
-                <span key={i} className={i === 9 ? "best" : undefined} style={{ height: `${h}%`, animationDelay: `${0.2 + i * 0.06}s` }} />
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="login-foot">{APP_NAME} · deploy · evaluate · tune</div>
-      </aside>
-      <div className="login-form-col">
-        <Card className="login-card" style={{ boxShadow: "var(--shadow-md)" }}>
-          <CardBody as="form" onSubmit={submit} noValidate>
-            <div className="login-mobile-logo"><Logo size={44} /></div>
-            <div className="stack" style={{ marginBottom: 28 }}>
-              <div className="eyebrow">Sign in</div>
-              <h1 className="page-title" style={{ fontSize: 28 }}>Welcome back</h1>
-              <p className="text-sm muted" style={{ marginTop: 6 }}>Sign in to {APP_NAME} to deploy, evaluate and tune LLM serving.</p>
-            </div>
-            <div className="stack" style={{ gap: 16 }}>
-              <TextField label="Username" autoComplete="username" autoFocus value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                error={touched && !username.trim()} helperText={touched && !username.trim() ? "Enter your username" : undefined} />
-              <TextField label="Password" type="password" autoComplete="current-password" value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                error={touched && !password} helperText={touched && !password ? "Enter your password" : undefined} />
-              {login.isError && !missing && <Alert tone="error">{(login.error as Error).message}</Alert>}
-              <Button type="submit" variant="solid" fullWidth size="lg" disabled={login.isPending} style={{ marginTop: 6 }}>
-                {login.isPending ? "Signing in…" : "Sign in"}
-              </Button>
-            </div>
-          </CardBody>
-        </Card>
+        </form>
+        <p className="login-foot">Deploy · evaluate · tune LLM serving</p>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -1922,7 +2339,7 @@ export default function LoginPage() {
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Col, Empty, Grid, Link, Row, Stack, Table } from "../../ui";
-import { AddCircleIcon, ArrowRightIcon, BoltIcon, CheckCircleIcon, ClockIcon, ExternalIcon, GaugeIcon, ListIcon, ServerIcon, VerifiedIcon } from "../../ui/icons";
+import { AddCircleIcon, ArrowRightIcon, BoltIcon, CheckCircleIcon, ClockIcon, ExternalIcon, GaugeIcon, ListIcon, PlayCircleIcon, ServerIcon, TrophyIcon, VerifiedIcon } from "../../ui/icons";
 import { useMe } from "../../hooks/useAuth";
 import { get } from "../../api/client";
 import type { Job, JobDetail, MetricsSummary } from "../../api/jobs";
@@ -1956,7 +2373,7 @@ function RunningJob({ job }: { job: Job }) {
   const gain = job.best?.tps_per_gpu && job.start_tps_per_gpu ? Math.round((job.best.tps_per_gpu / job.start_tps_per_gpu - 1) * 100) : null;
   return (
     <Card className="h100"><CardBody>
-      <CardHeader title="Running job"
+      <CardHeader title="Running job" icon={<PlayCircleIcon size={19} />} sub="Live progress and the best result so far"
         right={<Link to={`/jobs/${job.id}`} className="row text-sm" style={{ gap: 4 }}>Open <ArrowRightIcon size={14} /></Link>} />
       <Row gap={8} wrap>
         <span className="text-sm fw-600">#{job.id} · {job.model_name}</span>
@@ -2031,7 +2448,7 @@ export default function DashboardPage() {
         <Col xs={12} md={7}>
           {running ? <RunningJob job={running} /> : (
             <Card className="h100"><CardBody>
-              <CardHeader title="Running job" />
+              <CardHeader title="Running job" icon={<PlayCircleIcon size={19} />} sub="Live progress and the best result so far" />
               <Empty style={{ padding: "40px 16px" }}>
                 <div className="stack" style={{ alignItems: "center", gap: 12 }}>
                   <span>No job is running.</span>
@@ -2091,7 +2508,7 @@ export default function DashboardPage() {
 
         <Col xs={12} md={5}>
           <Card className="h100"><CardBody>
-            <CardHeader title="Queue" right={queued.length > 0 ? <Badge label={`${queued.length} waiting`} /> : undefined} />
+            <CardHeader title="Queue" icon={<ClockIcon size={19} />} iconTone="sky" sub="Jobs waiting for a GPU server" right={queued.length > 0 ? <Badge label={`${queued.length} waiting`} /> : undefined} />
             {queued.length === 0 ? <p className="text-sm muted">Nothing waiting.</p> : (
               <Table dense hover>
                 <thead><tr><th>#</th><th>Model</th><th>Waiting</th></tr></thead>
@@ -2106,7 +2523,7 @@ export default function DashboardPage() {
         </Col>
         <Col xs={12} md={7}>
           <Card className="h100"><CardBody>
-            <CardHeader title="Recent results" right={<Link to="/jobs" className="text-sm">All jobs</Link>} />
+            <CardHeader title="Recent results" icon={<TrophyIcon size={19} />} iconTone="gold" sub="The latest finished evaluations" right={<Link to="/jobs" className="text-sm">All jobs</Link>} />
             {recent.length === 0 ? <p className="text-sm muted">No finished jobs yet.</p> : (
               <Table dense hover>
                 <thead><tr><th>#</th><th>Model</th><th className="right">Best tok/s/GPU</th><th>Verdict</th></tr></thead>
@@ -2130,78 +2547,127 @@ export default function DashboardPage() {
 
 /* ===== FILE: src/pages/Jobs/JobsPage.tsx ===== */
 
-import { AddCircleIcon } from "../../ui/icons";
-import { useState } from "react";
+import {
+  AddCircleIcon, BoltIcon, CancelIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, ErrorIcon, GaugeIcon, HistoryIcon, ListIcon,
+  PlayCircleIcon, SearchIcon, ServerIcon, WarningIcon,
+} from "../../ui/icons";
+import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Badge, Button, Card, Empty, Loading, Row, Segmented, Spacer, Table } from "../../ui";
+import { Alert, Badge, Button, Card, cx, Empty, Loading, Spacer } from "../../ui";
 import { get } from "../../api/client";
 import type { Job } from "../../api/jobs";
 import { StatusChip, VerdictChip } from "../../components/common/Chips";
 import { isStale } from "../../components/common/StaleJobWarning";
 import { dateTime, duration, goalText, num } from "../../utils/format";
 
-const FILTERS = [["all", "All"], ["active", "Running & queued"], ["done", "Done"], ["attention", "Needs attention"]] as const;
+// Same groups as the server's ?status= filter (backend: jobs.py list_jobs).
+const GROUPS: Record<string, string[] | null> = {
+  all: null, active: ["queued", "preparing", "running"], done: ["done", "partial"], attention: ["failed", "alerted"],
+};
+const FILTERS: { key: string; label: string; cls: string; icon: ReactNode }[] = [
+  { key: "all", label: "All jobs", cls: "", icon: <ListIcon size={19} /> },
+  { key: "active", label: "Running & queued", cls: "run", icon: <PlayCircleIcon size={19} /> },
+  { key: "done", label: "Done", cls: "ok", icon: <CheckCircleIcon size={19} /> },
+  { key: "attention", label: "Needs attention", cls: "bad", icon: <WarningIcon size={19} /> },
+];
+
+/** Row colour and icon for each job status. */
+const LOOK: Record<string, [string, ReactNode]> = {
+  running: ["run", <BoltIcon size={18} />], preparing: ["run", <BoltIcon size={18} />], queued: ["wait", <ClockIcon size={18} />],
+  done: ["ok", <CheckCircleIcon size={18} />], partial: ["warn", <WarningIcon size={18} />],
+  failed: ["bad", <ErrorIcon size={18} />], alerted: ["bad", <ErrorIcon size={18} />], cancelled: ["off", <CancelIcon size={18} />],
+};
 
 export default function JobsPage() {
   const [filter, setFilter] = useState<string>("all");
+  const [q, setQ] = useState("");
   const navigate = useNavigate();
   const { data, isLoading, error } = useQuery({
     queryKey: ["jobs", filter], queryFn: () => get<Job[]>(`/jobs?status=${filter}`), refetchInterval: 10_000,
   });
+  // counts for the tiles come from the full list (the same cached query the dashboard and menu use)
+  const { data: all } = useQuery({ queryKey: ["jobs", "all"], queryFn: () => get<Job[]>("/jobs?status=all"), refetchInterval: 10_000 });
+  const count = (k: string) => (all ? all.filter((j) => !GROUPS[k] || GROUPS[k]!.includes(j.status)).length : null);
+
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (!data || !t) return data;
+    return data.filter((j) => [String(j.id), j.model_name, j.model_path, j.server_name ?? "", j.status]
+      .some((v) => (v ?? "").toLowerCase().includes(t)));
+  }, [data, q]);
 
   return (
     <div>
-      <Row gap={8} wrap className="mb-16" style={{ rowGap: 10 }}>
-        <Segmented value={filter} onChange={setFilter} items={FILTERS.map(([k, l]) => ({ value: k as string, label: l }))} />
-        <Spacer />
-        <Button variant="solid" to="/submit" startIcon={<AddCircleIcon size={16} />}>Submit job</Button>
-      </Row>
-      {isLoading && <Loading />}
-      {error && <Alert tone="error">{(error as Error).message}</Alert>}
-      {data && data.length === 0 && <Empty>No jobs here yet.</Empty>}
-      {data && data.length > 0 && (
-        <Card>
-          <Table hover>
-            <thead>
-              <tr>
-                <th>#</th><th>Model</th><th>Status</th>
-                <th>Phase / result</th><th>Goal</th><th className="right">Best tok/s/GPU</th>
-                <th>Verdict</th><th>Server</th><th>Submitted</th><th>Duration</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((j) => (
-                <tr key={j.id} onClick={() => navigate(`/jobs/${j.id}`)}>
-                  <td className="muted num">{j.id}</td>
-                  <td>
-                    {/* one line each; the full text shows on hover */}
-                    <div className="text-sm fw-600 truncate" title={j.model_name} style={{ maxWidth: 220 }}>{j.model_name}</div>
-                    <div className="text-xs muted truncate" title={j.model_path} style={{ maxWidth: 220 }}>{j.model_path}</div>
-                  </td>
-                  <td>
-                    <div className="stack" style={{ gap: 4, alignItems: "flex-start" }}>
-                      <StatusChip status={j.status} />
+      <div className="jt-stats" role="radiogroup" aria-label="Filter jobs">
+        {FILTERS.map((f) => (
+          <button key={f.key} type="button" role="radio" aria-checked={filter === f.key}
+            className={cx("jt-stat", f.cls, filter === f.key && "on")} onClick={() => setFilter(f.key)}>
+            <span className="jt-stat-ico">{f.icon}</span>
+            <span><b>{count(f.key) ?? "—"}</b><small>{f.label}</small></span>
+          </button>
+        ))}
+      </div>
+
+      <Card className="jl-card">
+        <div className="jl-bar">
+          <label className="jl-search">
+            <SearchIcon size={16} />
+            <input className="input input-sm" placeholder="Search model, path, server or #id" value={q}
+              onChange={(e) => setQ(e.target.value)} aria-label="Search jobs" />
+          </label>
+          {shown && <span className="jl-count"><b>{shown.length}</b> {shown.length === 1 ? "job" : "jobs"}</span>}
+          <Spacer />
+          <Button variant="solid" to="/submit" startIcon={<AddCircleIcon size={16} />}>Submit job</Button>
+        </div>
+        {isLoading && <Loading />}
+        {error && <div className="p-16"><Alert tone="error">{(error as Error).message}</Alert></div>}
+        {shown && shown.length === 0 && (
+          <div className="p-16"><Empty>{q ? "No jobs match your search." : "No jobs here yet."}</Empty></div>
+        )}
+        {shown && shown.length > 0 && (
+          <ul className="jl-list">
+            {shown.map((j, i) => {
+              const [cls, icon] = LOOK[j.status] ?? ["off", <HistoryIcon size={18} />];
+              const open = () => navigate(`/jobs/${j.id}`);
+              return (
+                <li key={j.id} className={cx("jl-row", cls)} style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}
+                  role="link" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
+                  <span className="jl-ico">{icon}</span>
+                  <div className="jl-main">
+                    <div className="jl-top">
+                      <span className="jl-name" title={j.model_name}>{j.model_name}</span>
+                      <span className="jl-id">#{j.id}</span>
                       {isStale(j) && <Badge tone="warning" variant="outline" size="sm" label="no sign of life" />}
                       {j.failure_kind === "input" && <Badge tone="error" variant="outline" size="sm" label="input problem"
                         title="What was submitted is wrong (e.g. the model folder) — fix the job and submit it again" />}
                     </div>
-                  </td>
-                  <td>
-                    <div className="text-sm truncate" title={j.stop_reason ? `${j.phase ?? ""} — ${j.stop_reason}` : j.phase ?? ""} style={{ maxWidth: 200 }}>{j.phase ?? "—"}</div>
-                  </td>
-                  <td className="nowrap">{goalText(j.goal)}</td>
-                  <td className="right nowrap num fw-600">{j.best ? num(j.best.tps_per_gpu) : "—"}</td>
-                  <td><VerdictChip verdict={j.verdict} /></td>
-                  <td className="nowrap">{j.server_name ?? "—"}</td>
-                  <td className="nowrap muted">{dateTime(j.created_at)}</td>
-                  <td className="nowrap muted">{j.started_at ? duration(j.started_at, j.finished_at) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        </Card>
-      )}
+                    <div className="jl-path" title={j.model_path}>{j.model_path}</div>
+                    <div className="jl-meta">
+                      <span><GaugeIcon size={14} />Goal <b>{goalText(j.goal)}</b></span>
+                      <span><ServerIcon size={14} />{j.server_name ?? "—"}</span>
+                      <span><ClockIcon size={14} />{dateTime(j.created_at)}</span>
+                      {j.started_at && <span><HistoryIcon size={14} />{duration(j.started_at, j.finished_at)}</span>}
+                      {j.phase && <span className="jl-phase" title={j.stop_reason ? `${j.phase} — ${j.stop_reason}` : j.phase}>{j.phase}</span>}
+                    </div>
+                  </div>
+                  <div className="jl-side">
+                    <div className={cx("jl-best", j.best && "has")}>
+                      <b>{j.best ? num(j.best.tps_per_gpu) : "—"}</b>
+                      <small>best tok/s/GPU</small>
+                    </div>
+                    <div className="jl-chips">
+                      <StatusChip status={j.status} />
+                      {j.verdict && <VerdictChip verdict={j.verdict} />}
+                    </div>
+                    <ChevronRightIcon size={18} className="jl-go" />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }
@@ -2221,9 +2687,7 @@ export default function JobsPage() {
       "name": "model-eval-frontend",
       "version": "1.0.0",
       "dependencies": {
-        "@fontsource-variable/inter": "^5.3.0",
-        "@fontsource-variable/jetbrains-mono": "^5.3.0",
-        "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
+        "@fontsource-variable/jetbrains-mono": "5.3.0",
         "@tanstack/react-query": "5.59.0",
         "react": "18.3.1",
         "react-dom": "18.3.1",
@@ -2927,28 +3391,10 @@ export default function JobsPage() {
         "node": ">=12"
       }
     },
-    "node_modules/@fontsource-variable/inter": {
-      "version": "5.3.0",
-      "resolved": "https://registry.npmjs.org/@fontsource-variable/inter/-/inter-5.3.0.tgz",
-      "integrity": "sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==",
-      "license": "OFL-1.1",
-      "funding": {
-        "url": "https://github.com/sponsors/ayuhito"
-      }
-    },
     "node_modules/@fontsource-variable/jetbrains-mono": {
       "version": "5.3.0",
       "resolved": "https://registry.npmjs.org/@fontsource-variable/jetbrains-mono/-/jetbrains-mono-5.3.0.tgz",
       "integrity": "sha512-F32xpS2NsGYoQi2ADSkKTgpJj7ozajsGgDJ8woTnqjmIB+dxDIqImjl4pXZVEExu8UFZ2ndhmX18EBS/hdz3Lw==",
-      "license": "OFL-1.1",
-      "funding": {
-        "url": "https://github.com/sponsors/ayuhito"
-      }
-    },
-    "node_modules/@fontsource-variable/plus-jakarta-sans": {
-      "version": "5.3.0",
-      "resolved": "https://registry.npmjs.org/@fontsource-variable/plus-jakarta-sans/-/plus-jakarta-sans-5.3.0.tgz",
-      "integrity": "sha512-/l/4r0yyWK9JzAlmA0LiYgGgmJe/Gswt4jTJEzr5QhJfwMbvJZDmYWyW0M4X7yCK69BajMVlV/Lx8g7WDc1+sw==",
       "license": "OFL-1.1",
       "funding": {
         "url": "https://github.com/sponsors/ayuhito"
@@ -4424,3 +4870,40 @@ export default function JobsPage() {
 
 
 
+
+/* ===== DELETED FILES (retired by the redesign; remove them if they are still in the folder) ===== */
+src/styles/theme-aubergine.css   (still present, delete it)
+src/styles/theme-teal.css   (still present, delete it)
+public/favicon-classic.svg   (still present, delete it)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+I'm attaching model-eval-all-changes.txt. It holds the full, final content of several files from my React/TypeScript frontend. Each file starts with a comment line giving its path relative to the frontend root, followed by its complete content. Blank lines separate the files. A list of deleted files is at the end.
+
+Please apply it to my project:
+1. Split the file at each path comment. For each file, overwrite (or create) the file at that exact path with its content, unchanged. Don't merge, reformat or "improve" anything. Leave out the path comment line itself.
+2. Delete the files listed as deleted.
+3. Don't touch any file that isn't listed.
+4. Run npm install, then npm run build, and fix only real build errors that the copy caused. Report every error.
+5. At the end, list every file you created, overwrote or deleted.
+
+If a path doesn't exist in my project, or a file looks cut off, stop and ask me instead of guessing.
