@@ -3,7 +3,6 @@
 
 
 /* ===== FILE: package.json ===== */
-
 {
   "name": "model-eval-frontend",
   "private": true,
@@ -33,9 +32,7 @@
 
 
 
-
 /* ===== FILE: index.html ===== */
-
 <!doctype html>
 <html lang="en">
   <head>
@@ -55,9 +52,7 @@
 
 
 
-
 /* ===== FILE: public/favicon.svg ===== */
-
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
   <!-- Model Eval mark, "Peak M": same drawing as src/components/layout/Logo.tsx (static here) -->
   <defs>
@@ -80,9 +75,7 @@
 
 
 
-
 /* ===== FILE: src/main.tsx ===== */
-
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
@@ -109,9 +102,7 @@ createRoot(document.getElementById("root")!).render(
 
 
 
-
 /* ===== FILE: src/theme/theme.ts ===== */
-
 // Model Eval theme. The look lives in src/styles/app.css as CSS variables; the app is light mode only.
 // This file keeps the brand colour for code that draws it directly (charts).
 // Emerald mist: #10B981 → #0EA5E9. Charts draw the main series in the emerald end.
@@ -121,9 +112,7 @@ export const BRAND_BLUE = BRAND_COLOR;
 
 
 
-
 /* ===== FILE: src/styles/app.css ===== */
-
 /* ==========================================================================
    Model Eval design system. Hand-written CSS over the small UI kit in src/ui.
    1. Tokens (light / dark)   2. Base   3. Layout & utilities   4. Components
@@ -997,9 +986,7 @@ svg.icon { flex: none; display: inline-block; vertical-align: middle; }
 
 
 
-
 /* ===== FILE: src/styles/rich.css ===== */
-
 /* ==========================================================================
    Rich layer: depth, texture, motion and a living navigation.
    Loaded after app.css (see main.tsx) and refines it without replacing it.
@@ -1516,13 +1503,15 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .rt-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
   font-size: 12px; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); }
 .rt-chip b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.rt-chip.mono { font-family: var(--mono); font-size: 11px; }
+.rt-chip.more { border-style: dashed; color: var(--text-3); }
+.rt-big { font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--text); }
+.table.rt.table-hover tbody tr:hover td:first-child::before { top: 10px; bottom: 10px; }
 .table.rt td .btn-group { box-shadow: var(--lift-1); border-radius: 9px; }
 
 
 
-
 /* ===== FILE: src/ui/index.tsx ===== */
-
 // The app's own UI kit: small components over hand-written CSS (src/styles). It replaces @mui/material.
 // Every component takes className and style, so a page can add a one-off touch without new CSS.
 import {
@@ -1921,9 +1910,7 @@ export function Table({ className, dense, hover, wrapClassName, style, ...rest }
 
 
 
-
 /* ===== FILE: src/ui/icons.tsx ===== */
-
 // Lightweight inline SVG icons (24×24, 1.75 stroke, currentColor). They replace @mui/icons-material:
 // each is a tiny component, so only the icons a page uses end up in its bundle.
 import type { CSSProperties, ReactNode } from "react";
@@ -2004,9 +1991,7 @@ export const ClockIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7
 
 
 
-
 /* ===== FILE: src/components/layout/AppShell.tsx ===== */
-
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -2228,9 +2213,7 @@ export default function AppShell() {
 
 
 
-
 /* ===== FILE: src/components/layout/Logo.tsx ===== */
-
 // Model Eval logo, "Peak M": a soft squircle in the emerald-to-sky brand gradient holding an M drawn as a results
 // chart, with a line rising to a white spark on the best run. Same drawing as public/favicon.svg.
 // Motion (styles in rich.css), on a slow 9 s loop: the M draws itself, the line rises and the spark pops; while it
@@ -2301,9 +2284,7 @@ export default function Logo({ size = 32, showName = true, animated = true, clas
 
 
 
-
 /* ===== FILE: src/components/common/chartKit.tsx ===== */
-
 // One look for every chart (the agreed style): number tiles on top, values on the marks, a labelled dashed target
 // line, colour with a meaning, faint horizontal grid only, small square legends, explaining tooltips, and a short
 // grow-in animation the first time a chart appears (not on every live refresh).
@@ -2430,9 +2411,7 @@ export const pctChange = (v: number, ref: number) => (ref ? (v / ref - 1) * 100 
 
 
 
-
 /* ===== FILE: src/pages/Login/LoginPage.tsx ===== */
-
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Alert, Button, TextField } from "../../ui";
@@ -2487,9 +2466,7 @@ export default function LoginPage() {
 
 
 
-
 /* ===== FILE: src/pages/Dashboard/DashboardPage.tsx ===== */
-
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Col, Empty, Grid, Link, Row, Stack, Table } from "../../ui";
@@ -2698,9 +2675,7 @@ export default function DashboardPage() {
 
 
 
-
 /* ===== FILE: src/pages/Jobs/JobsPage.tsx ===== */
-
 import {
   AddCircleIcon, BoltIcon, CancelIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, ErrorIcon, GaugeIcon, HistoryIcon, ListIcon,
   PlayCircleIcon, SearchIcon, ServerIcon, WarningIcon,
@@ -2828,9 +2803,7 @@ export default function JobsPage() {
 
 
 
-
 /* ===== FILE: src/pages/Jobs/SubmitJobPage.tsx ===== */
-
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -3063,9 +3036,7 @@ export default function SubmitJobPage() {
 
 
 
-
 /* ===== FILE: src/pages/Recipes/RecipesPage.tsx ===== */
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Col, Grid, Loading, Row, Table } from "../../ui";
 import { get, post } from "../../api/client";
@@ -3178,9 +3149,7 @@ export default function RecipesPage() {
 
 
 
-
 /* ===== FILE: src/pages/Reports/ReportsPage.tsx ===== */
-
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, ButtonGroup, Card, Empty, Loading, Table, Tabs } from "../../ui";
@@ -3268,9 +3237,125 @@ export default function ReportsPage() {
 
 
 
+/* ===== FILE: src/pages/Explorer/ExplorerPage.tsx ===== */
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, Card, CardBody, Col, Grid, Loading, Select, Table, TextField } from "../../ui";
+import { ExploreIcon, SearchIcon } from "../../ui/icons";
+import { get } from "../../api/client";
+import type { ExplorerRow } from "../../api/jobs";
+import { SourceChip, StatusChip } from "../../components/common/Chips";
+import { dateTime, num, phaseLabel, pp } from "../../utils/format";
+
+/** Up to two letters for the model badge: "Llama-3.1-70B" → "LL", "Qwen2.5-32B" → "QW". */
+const initials = (name: string) => {
+  const words = name.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
+  const two = words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : name.replace(/[^A-Za-z]/g, "").slice(0, 2);
+  return two.toUpperCase() || "?";
+};
+
+const SHOWN = 6;   // tags per row; the full list shows on hover
+
+function settingsText(config: Record<string, unknown>) {
+  return Object.entries(config).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join("\n");
+}
+
+/** A trial's settings as small tags: "tp 4", "kv_cache_dtype fp8_e4m3", "enable_dp_attention" (true). */
+function SettingTags({ config }: { config: Record<string, unknown> }) {
+  const items = Object.entries(config).filter(([, v]) => v !== null && v !== false && v !== undefined);
+  return (
+    <div className="rt-chips">
+      {items.slice(0, SHOWN).map(([k, v]) => (
+        <span key={k} className="rt-chip mono">{v === true ? k : <>{k} <b>{typeof v === "object" ? JSON.stringify(v) : String(v)}</b></>}</span>
+      ))}
+      {items.length > SHOWN && <span className="rt-chip more">+{items.length - SHOWN}</span>}
+    </div>
+  );
+}
+
+const PARAMS = ["", "tp", "dp", "ep", "speculative_algorithm", "speculative_num_steps", "kv_cache_dtype", "weights",
+  "mem_fraction_static", "cuda_graph_max_bs", "attention_backend", "enable_dp_attention"];
+
+export default function ExplorerPage() {
+  const [form, setForm] = useState({ model: "", param: "", value: "", source: "" });
+  const [query, setQuery] = useState(form);
+  const navigate = useNavigate();
+  const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString();
+  const { data, isLoading, error } = useQuery({ queryKey: ["explorer", qs], queryFn: () => get<ExplorerRow[]>(`/trials/search?${qs}`) });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  return (
+    <div>
+      <Card className="mb-16">
+        <CardBody as="form" onSubmit={(e) => { e.preventDefault(); setQuery(form); }}>
+          <Grid gap={14} style={{ alignItems: "end" }}>
+            <Col xs={12} sm={6} md={3}><TextField label="Model contains" placeholder="e.g. qwen" value={form.model} onChange={set("model")} /></Col>
+            <Col xs={12} sm={6} md={3}>
+              <Select label="Parameter" value={form.param} onChange={set("param")}
+                options={PARAMS.map((p) => ({ value: p, label: p || "Any" }))} />
+            </Col>
+            <Col xs={12} sm={6} md={2}><TextField label="Value" value={form.value} onChange={set("value")} disabled={!form.param} /></Col>
+            <Col xs={12} sm={6} md={2}>
+              <Select label="Source" value={form.source} onChange={set("source")}
+                options={["", "cookbook", "agent", "planner", "profile", "user", "reused"].map((s) => ({ value: s, label: s || "Any" }))} />
+            </Col>
+            <Col xs={12} md={2}><Button type="submit" variant="solid" fullWidth startIcon={<SearchIcon size={16} />}>Search</Button></Col>
+          </Grid>
+        </CardBody>
+      </Card>
+      {isLoading && <Loading />}
+      {error && <Alert tone="error">{(error as Error).message}</Alert>}
+      {data && (
+        <Card className="rt-card">
+          <div className="rt-head">
+            <span className="card-ico"><ExploreIcon size={18} /></span>
+            <div className="grow minw0">
+              <div className="rt-title">Trials</div>
+              <div className="text-xs muted">{data.length} {data.length === 1 ? "trial" : "trials"} match · click a row to open the trial</div>
+            </div>
+          </div>
+          <Table hover className="rt">
+            <thead><tr><th>Model</th><th>Phase</th><th>Key settings</th><th>Source</th><th className="right">tok/s/GPU</th><th className="right">GSM8K vs base</th><th>Status</th><th className="right">Finished</th></tr></thead>
+            <tbody>
+              {data.map((r, i) => {
+                const [date, time] = dateTime(r.finished_at).split(", ");
+                return (
+                  <tr key={r.trial_id} onClick={() => navigate(`/trials/${r.trial_id}`)} style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}>
+                    <td>
+                      <div className="rt-fam">
+                        <span className="rt-mono">{initials(r.model_name)}</span>
+                        <div className="minw0">
+                          <div className="rt-name truncate" title={r.model_name} style={{ maxWidth: 200 }}>{r.model_name}</div>
+                          <div className="rt-sub num">Job #{r.job_id} · trial {r.trial_number}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span className="rt-chip">{phaseLabel(r.phase)}</span></td>
+                    <td style={{ maxWidth: 440 }} title={settingsText(r.config)}><SettingTags config={r.config} /></td>
+                    <td><SourceChip source={r.source} /></td>
+                    <td className="right"><span className="rt-big num">{num(r.tps_per_gpu)}</span></td>
+                    <td className="right nowrap num fw-600">{pp(r.accuracy_delta_pp)}</td>
+                    <td><StatusChip status={r.status} /></td>
+                    <td className="right"><div className="rt-date">{date}</div>{time && <div className="rt-sub">{time}</div>}</td>
+                  </tr>
+                );
+              })}
+              {data.length === 0 && <tr><td colSpan={8} className="tc muted" style={{ padding: 32 }}>No trials match.</td></tr>}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      <p className="text-sm muted mt-12">
+        Every trial of every job is kept. The Parameter Planner uses the same history to start new jobs from values that worked before.
+      </p>
+    </div>
+  );
+}
+
+
 
 /* ===== FILE: package-lock.json ===== */
-
 {
   "name": "model-eval-frontend",
   "version": "1.0.0",
