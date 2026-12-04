@@ -1,3 +1,7 @@
+/* Model Eval frontend: full content of every file added or changed by the redesign (paths relative to frontend\frontend).
+   Copy each file over the one at the same path. Deleted files are listed at the end. */
+
+
 /* ===== FILE: package.json ===== */
 
 {
@@ -1457,6 +1461,12 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 }
 @keyframes pm-flow { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 .logo:hover .logo-mark { transform: rotate(-3deg) scale(1.04); }
+
+/* 11. Recipes page: the library table and the approval card sit side by side only when there is room for every
+   column; on narrower screens the approval card moves under the table so nothing is cut off. */
+@media (max-width: 1599px) { .recipes-page > .col { grid-column: span 12; } }
+.recipes-page .table td { vertical-align: middle; }
+.recipes-page .panel .btn { flex: none; }
 
 
 
@@ -2996,6 +3006,79 @@ export default function SubmitJobPage() {
             {!target && servers && <Alert tone="warning" className="mt-16">No GPU server with role “test” — add one in Settings.</Alert>}
           </CardBody>
         </Card>
+      </Col>
+    </Grid>
+  );
+}
+
+
+
+
+/* ===== FILE: src/pages/Recipes/RecipesPage.tsx ===== */
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Badge, Button, Card, CardBody, CardHeader, Col, Grid, Loading, Row, Table } from "../../ui";
+import { get, post } from "../../api/client";
+import type { Recipe } from "../../api/jobs";
+import { SourceChip } from "../../components/common/Chips";
+import { dateTime } from "../../utils/format";
+
+export default function RecipesPage() {
+  const qc = useQueryClient();
+  const { data, isLoading, error } = useQuery({ queryKey: ["recipes"], queryFn: () => get<Recipe[]>("/recipes") });
+  const act = useMutation({
+    mutationFn: ({ id, action }: { id: number; action: "approve" | "reject" }) => post(`/recipes/${id}/${action}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["recipes"] }),
+  });
+  if (isLoading) return <Loading />;
+  if (error || !data) return <Alert tone="error">{(error as Error)?.message}</Alert>;
+  const drafts = data.filter((r) => r.status === "draft");
+  const library = data.filter((r) => r.status !== "draft");
+
+  return (
+    <Grid className="recipes-page">
+      <Col xs={12} lg={8}>
+        <Card>
+          <Table dense>
+            <thead><tr><th>Model family</th><th>Source</th><th>Cells for our GPU</th><th>Image</th><th>Status</th><th>Updated</th></tr></thead>
+            <tbody>
+              {library.map((r) => {
+                const cells = r.cells ?? [];
+                return (
+                  <tr key={r.id}>
+                    <td className="fw-600 nowrap">{r.model_family}</td>
+                    <td><SourceChip source={r.source} /></td>
+                    <td className="nowrap">{cells.length} <span className="muted">({cells.filter((c) => c.verified).length} verified)</span></td>
+                    <td className="mono muted"><span className="truncate block" style={{ maxWidth: 220 }} title={r.docker_images ? Object.values(r.docker_images)[0] : "default"}>{r.docker_images ? Object.values(r.docker_images)[0] : "default"}</span></td>
+                    <td><Badge tone={r.status === "active" ? "success" : "neutral"} label={r.status} /></td>
+                    <td className="nowrap muted">{dateTime(r.fetched_at)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </Card>
+        <p className="text-sm muted mt-12">
+          Recipes come from the SGLang cookbook data files (refreshed when a job is created) and from approved recipe-agent finds.
+        </p>
+      </Col>
+      <Col xs={12} lg={4}>
+        <Card><CardBody>
+          <CardHeader title="Waiting for approval" right={drafts.length > 0 ? <Badge tone="warning" label={drafts.length} /> : undefined} />
+          {drafts.length === 0 && <p className="text-sm muted mb-16">Nothing to approve.</p>}
+          {drafts.map((r) => (
+            <div key={r.id} className="panel mb-12" style={{ padding: 14 }}>
+              <div className="text-sm fw-600">{r.model_family}</div>
+              <div className="text-xs muted">From the recipe agent · {r.source_ref}</div>
+              <Row gap={8} wrap className="mt-12">
+                <Button size="sm" variant="solid" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "approve" })}>Approve — make permanent</Button>
+                <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "reject" })}>Reject</Button>
+              </Row>
+            </div>
+          ))}
+          {act.isError && <Alert tone="error" className="mb-12">{(act.error as Error).message}</Alert>}
+          <p className="text-sm muted">Agent candidates are tried automatically in jobs; only making them permanent needs approval.</p>
+        </CardBody></Card>
       </Col>
     </Grid>
   );
