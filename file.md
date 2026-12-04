@@ -1458,6 +1458,60 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 @keyframes pm-flow { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 .logo:hover .logo-mark { transform: rotate(-3deg) scale(1.04); }
 
+/* 11. Recipes: summary tiles, an approval tray and a grid of recipe cards --------------------------------- */
+.jt-stat.static { cursor: default; }
+.jt-stat.warn { --c: var(--warning); --bg: var(--warning-soft); }
+.rc-approve { margin-bottom: 18px; overflow: hidden; border-color: var(--warning-line);
+  background: radial-gradient(500px 160px at 100% 0%, rgba(245, 158, 11, 0.08), transparent 70%), var(--surface); }
+.rc-approve-hd { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.rc-approve-hd .card-title::before { display: none; }
+.rc-approve-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; padding: 14px 20px 18px; }
+.rc-approve-err { padding: 0 20px 16px; }
+.rc-draft { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2);
+  border: 1px solid var(--border); transition: border-color 0.15s, box-shadow 0.2s; }
+.rc-draft:hover { border-color: var(--warning-line); box-shadow: var(--lift-1); }
+
+.rc-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.rc-card {
+  position: relative; display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 18px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--hairline); box-shadow: var(--edge), var(--lift-2);
+  animation: me-rise 0.5s var(--glide) both; transition: transform 0.2s var(--glide), box-shadow 0.25s, border-color 0.2s;
+}
+.rc-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--primary-grad); opacity: 0.85; }
+.rc-card::after { content: ""; position: absolute; right: -50px; top: -50px; width: 150px; height: 150px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(var(--grad-b-rgb), 0.09), transparent 70%); }
+.rc-card:hover { transform: translateY(-3px); box-shadow: var(--edge), var(--lift-3); border-color: color-mix(in srgb, var(--primary) 25%, var(--border)); }
+.rc-card.is-off { opacity: 0.65; }
+.rc-card.is-off::before { background: var(--border-strong); }
+.rc-top { display: flex; align-items: center; gap: 12px; }
+.rc-mono {
+  width: 46px; height: 46px; border-radius: 14px; flex: none; display: grid; place-items: center;
+  font-family: var(--font-display); font-size: 16px; font-weight: 700; letter-spacing: 0.02em; color: #fff;
+  background: var(--primary-grad); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 14px -6px rgba(var(--grad-a-rgb), 0.7);
+  transition: transform 0.3s var(--glide);
+}
+.rc-card:hover .rc-mono { transform: rotate(-4deg) scale(1.05); }
+.rc-mono.sm { width: 36px; height: 36px; border-radius: 11px; font-size: 13px; }
+.rc-name { font-family: var(--font-display); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
+.rc-chips { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.rc-spark { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); background: var(--accent-soft); flex: none; }
+.rc-meter { display: grid; gap: 7px; }
+.rc-meter-t { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); }
+.rc-meter-t b { color: var(--text); font-size: 13.5px; }
+.rc-track { height: 8px; border-radius: 99px; background: var(--surface-3); overflow: hidden; box-shadow: inset 0 1px 2px rgba(18, 21, 40, 0.08); }
+.rc-track i { display: block; height: 100%; border-radius: 99px; background: var(--primary-grad); box-shadow: 0 0 8px rgba(var(--grad-a-rgb), 0.45);
+  animation: rc-grow 1s var(--glide) 0.2s both; transform-origin: left; }
+@keyframes rc-grow { from { transform: scaleX(0); } }
+.rc-cells { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; }
+.rc-cell { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600;
+  color: var(--text-2); background: var(--surface-3); border: 1px solid var(--border); }
+.rc-cell.ok { color: var(--success); background: var(--success-soft); border-color: var(--success-line); }
+.rc-cell.more { background: transparent; border-style: dashed; color: var(--text-3); }
+.rc-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--border); }
+.rc-image { flex: 1; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+@media (max-width: 599px) { .rc-approve-list { grid-template-columns: 1fr; } }
+
 
 
 
@@ -2998,6 +3052,155 @@ export default function SubmitJobPage() {
         </Card>
       </Col>
     </Grid>
+  );
+}
+
+
+
+
+/* ===== FILE: src/pages/Recipes/RecipesPage.tsx ===== */
+
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Badge, Button, Card, cx, Empty, Loading, Segmented, Spacer } from "../../ui";
+import { BookIcon, CheckCircleIcon, ClockIcon, LayersIcon, RobotIcon, SearchIcon, SparkleIcon, VerifiedIcon } from "../../ui/icons";
+import { get, post } from "../../api/client";
+import type { Recipe } from "../../api/jobs";
+import { SourceChip } from "../../components/common/Chips";
+import { dateTime } from "../../utils/format";
+
+type Cell = NonNullable<Recipe["cells"]>[number];
+/** "B300 · fp8 · tp8" from a cell's match keys (hw, quant, strategy, nodes). */
+const cellLabel = (c: Cell) => {
+  const m = c.match ?? {};
+  const parts = [m.hw?.toUpperCase(), m.quant, m.strategy, m.nodes && m.nodes !== "single" ? m.nodes : null].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "any setup";
+};
+/** Up to two letters for the family tile: "Llama-3.1" → "LL", "deepseek-v3" → "DS". */
+const initials = (family: string) => {
+  const words = family.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
+  return (words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : family.replace(/[^A-Za-z]/g, "").slice(0, 2)).toUpperCase() || "?";
+};
+const SOURCES = [["all", "All sources"], ["cookbook", "Cookbook"], ["agent", "Agent"], ["profile", "Profile"], ["reused", "Reused"]] as const;
+
+export default function RecipesPage() {
+  const qc = useQueryClient();
+  const [q, setQ] = useState("");
+  const [source, setSource] = useState<string>("all");
+  const { data, isLoading, error } = useQuery({ queryKey: ["recipes"], queryFn: () => get<Recipe[]>("/recipes") });
+  const act = useMutation({
+    mutationFn: ({ id, action }: { id: number; action: "approve" | "reject" }) => post(`/recipes/${id}/${action}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["recipes"] }),
+  });
+  const library = useMemo(() => (data ?? []).filter((r) => r.status !== "draft"), [data]);
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return library.filter((r) => (source === "all" || r.source === source)
+      && (!t || [r.model_family, r.source_ref ?? "", ...Object.values(r.docker_images ?? {})].some((v) => v.toLowerCase().includes(t))));
+  }, [library, q, source]);
+  if (isLoading) return <Loading />;
+  if (error || !data) return <Alert tone="error">{(error as Error)?.message}</Alert>;
+  const drafts = data.filter((r) => r.status === "draft");
+  const cells = library.flatMap((r) => r.cells ?? []);
+  const verified = cells.filter((c) => c.verified).length;
+
+  return (
+    <div>
+      <div className="jt-stats">
+        <div className="jt-stat static"><span className="jt-stat-ico"><BookIcon size={19} /></span>
+          <span><b>{library.filter((r) => r.status === "active").length}</b><small>Active recipes</small></span></div>
+        <div className="jt-stat static run"><span className="jt-stat-ico"><LayersIcon size={19} /></span>
+          <span><b>{cells.length}</b><small>Setups for our GPU</small></span></div>
+        <div className="jt-stat static ok"><span className="jt-stat-ico"><VerifiedIcon size={19} /></span>
+          <span><b>{verified}</b><small>Verified setups</small></span></div>
+        <div className={cx("jt-stat static", drafts.length > 0 ? "warn" : "")}><span className="jt-stat-ico"><ClockIcon size={19} /></span>
+          <span><b>{drafts.length}</b><small>Waiting for approval</small></span></div>
+      </div>
+
+      {drafts.length > 0 && (
+        <Card className="rc-approve">
+          <div className="rc-approve-hd">
+            <span className="card-ico gold"><RobotIcon size={19} /></span>
+            <div className="grow minw0">
+              <div className="card-title">Found by the recipe agent</div>
+              <div className="text-sm muted">Already tried automatically in jobs. Approve to make one a permanent recipe.</div>
+            </div>
+            <Badge tone="warning" label={`${drafts.length} waiting`} />
+          </div>
+          <div className="rc-approve-list">
+            {drafts.map((r) => (
+              <div key={r.id} className="rc-draft">
+                <span className="rc-mono sm">{initials(r.model_family)}</span>
+                <div className="grow minw0">
+                  <div className="fw-600 truncate">{r.model_family}</div>
+                  <div className="text-xs muted truncate" title={r.source_ref ?? ""}>{r.source_ref ?? "recipe agent"} · {(r.cells ?? []).length} setup{(r.cells ?? []).length === 1 ? "" : "s"}</div>
+                </div>
+                <Button size="sm" variant="solid" disabled={act.isPending} startIcon={<CheckCircleIcon size={14} />}
+                  onClick={() => act.mutate({ id: r.id, action: "approve" })}>Approve</Button>
+                <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "reject" })}>Reject</Button>
+              </div>
+            ))}
+          </div>
+          {act.isError && <div className="rc-approve-err"><Alert tone="error">{(act.error as Error).message}</Alert></div>}
+        </Card>
+      )}
+
+      <div className="rc-bar">
+        <label className="jl-search">
+          <SearchIcon size={16} />
+          <input className="input input-sm" placeholder="Search model family or image" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search recipes" />
+        </label>
+        <Segmented size="sm" value={source} onChange={setSource} items={SOURCES.map(([v, l]) => ({ value: v as string, label: l }))} />
+        <Spacer />
+        <span className="jl-count"><b>{shown.length}</b> of {library.length} recipes</span>
+      </div>
+
+      {shown.length === 0 ? (
+        <Empty>{library.length ? "No recipes match your search." : "No recipes yet. They arrive from the SGLang cookbook when a job is created."}</Empty>
+      ) : (
+        <div className="rc-grid">
+          {shown.map((r, i) => {
+            const cs = r.cells ?? [];
+            const ok = cs.filter((c) => c.verified).length;
+            const pct = cs.length ? Math.round((ok / cs.length) * 100) : 0;
+            const image = r.docker_images ? Object.values(r.docker_images)[0] : null;
+            return (
+              <article key={r.id} className={cx("rc-card", r.status !== "active" && "is-off")} style={{ animationDelay: `${Math.min(i, 12) * 0.04}s` }}>
+                <div className="rc-top">
+                  <span className="rc-mono">{initials(r.model_family)}</span>
+                  <div className="grow minw0">
+                    <div className="rc-name truncate" title={r.model_family}>{r.model_family}</div>
+                    <div className="rc-chips"><SourceChip source={r.source} />
+                      {r.status !== "active" && <Badge tone="neutral" variant="outline" size="sm" label={r.status} />}</div>
+                  </div>
+                  {r.source === "agent" && <span className="rc-spark" title="Found by the recipe agent"><SparkleIcon size={15} /></span>}
+                </div>
+                <div className="rc-meter">
+                  <div className="rc-meter-t"><span>Verified setups</span><b className="num">{ok}<span className="faint"> / {cs.length}</span></b></div>
+                  <div className="rc-track"><i style={{ width: `${pct}%` }} /></div>
+                </div>
+                <div className="rc-cells">
+                  {cs.length === 0 && <span className="text-xs faint">No setups for our GPU yet</span>}
+                  {cs.slice(0, 4).map((c, k) => (
+                    <span key={k} className={cx("rc-cell", c.verified && "ok")} title={c.verified ? "Verified on our GPU" : "Not verified yet"}>
+                      {c.verified && <CheckCircleIcon size={12} />}{cellLabel(c)}
+                    </span>
+                  ))}
+                  {cs.length > 4 && <span className="rc-cell more">+{cs.length - 4} more</span>}
+                </div>
+                <div className="rc-foot">
+                  <span className="rc-image truncate" title={image ?? "default image"}>{image ?? "default image"}</span>
+                  <span className="text-xs faint nowrap">{dateTime(r.fetched_at)}</span>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-sm muted mt-16">
+        Recipes come from the SGLang cookbook data files (refreshed when a job is created) and from approved recipe-agent finds.
+      </p>
+    </div>
   );
 }
 
