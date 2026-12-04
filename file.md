@@ -1462,9 +1462,11 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 @keyframes pm-flow { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 .logo:hover .logo-mark { transform: rotate(-3deg) scale(1.04); }
 
-/* 11. Recipes page: the library table and the approval card sit side by side only when there is room for every
-   column; on narrower screens the approval card moves under the table so nothing is cut off. */
-@media (max-width: 1599px) { .recipes-page > .col { grid-column: span 12; } }
+/* 11. Recipes page: "Waiting for approval" comes first as its own full-width card, with the recipes to approve
+   laid out side by side; the library table follows at full width. */
+.recipes-page > .col { grid-column: span 12; }
+.recipes-page > .col:last-child { order: -1; }
+.rt-drafts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .recipes-page .table td { vertical-align: middle; }
 .recipes-page .panel .btn { flex: none; }
 
@@ -1507,7 +1509,6 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .rt-image.is-default { color: var(--text-3); background: transparent; border-style: dashed; }
 .rt-date { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .table.rt td.right .rt-sub { margin-left: auto; }
-@media (min-width: 1600px) { .recipes-page > .col:first-child { grid-column: span 9; } .recipes-page > .col:last-child { grid-column: span 3; } }
 
 
 
@@ -3144,16 +3145,20 @@ export default function RecipesPage() {
         <Card><CardBody>
           <CardHeader title="Waiting for approval" right={drafts.length > 0 ? <Badge tone="warning" label={drafts.length} /> : undefined} />
           {drafts.length === 0 && <p className="text-sm muted mb-16">Nothing to approve.</p>}
-          {drafts.map((r) => (
-            <div key={r.id} className="panel mb-12" style={{ padding: 14 }}>
-              <div className="text-sm fw-600">{r.model_family}</div>
-              <div className="text-xs muted">From the recipe agent · {r.source_ref}</div>
-              <Row gap={8} wrap className="mt-12">
-                <Button size="sm" variant="solid" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "approve" })}>Approve — make permanent</Button>
-                <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "reject" })}>Reject</Button>
-              </Row>
+          {drafts.length > 0 && (
+            <div className="rt-drafts">
+              {drafts.map((r) => (
+                <div key={r.id} className="panel" style={{ padding: 14 }}>
+                  <div className="text-sm fw-600">{r.model_family}</div>
+                  <div className="text-xs muted">From the recipe agent · {r.source_ref}</div>
+                  <Row gap={8} wrap className="mt-12">
+                    <Button size="sm" variant="solid" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "approve" })}>Approve — make permanent</Button>
+                    <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "reject" })}>Reject</Button>
+                  </Row>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
           {act.isError && <Alert tone="error" className="mb-12">{(act.error as Error).message}</Alert>}
           <p className="text-sm muted">Agent candidates are tried automatically in jobs; only making them permanent needs approval.</p>
         </CardBody></Card>
