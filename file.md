@@ -1511,18 +1511,17 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .rt-date { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .table.rt td.right .rt-sub { margin-left: auto; }
 
-/* Reports: the summary of each report as a strip of small figures (label above, value below, thin dividers);
-   a dot shows whether a figure met its target */
-.rt-kpis { display: flex; flex-wrap: wrap; align-items: stretch; row-gap: 8px; }
-.rt-kpi { display: grid; gap: 2px; padding: 0 18px; border-left: 1px solid var(--border); min-width: 0; }
-.rt-kpi:first-child { padding-left: 0; border-left: 0; }
-.rt-kpi-l { font-size: 10.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
-.rt-kpi-v { display: inline-flex; align-items: baseline; gap: 6px; font-family: var(--font-display); font-size: 16px; font-weight: 700;
-  letter-spacing: -0.01em; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rt-kpi-v small { font-family: var(--font); font-size: 11px; font-weight: 500; color: var(--text-3); letter-spacing: 0; }
-.rt-kpi-dot { width: 7px; height: 7px; border-radius: 50%; align-self: center; flex: none; }
-.rt-kpi-dot.ok { background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
-.rt-kpi-dot.low { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
+/* Reports: the summary of each report as simple rounded chips (name, then the value in bold); a chip with a target
+   is tinted green when it met the target and amber when it missed */
+.rt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rt-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border-radius: 999px; white-space: nowrap;
+  font-size: 12px; font-weight: 500; color: var(--text-2); background: var(--primary-soft);
+  border: 1px solid color-mix(in srgb, var(--primary) 16%, transparent); }
+.rt-chip b { font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
+.rt-chip.ok { background: var(--success-soft); border-color: var(--success-line); }
+.rt-chip.ok b { color: var(--success); }
+.rt-chip.low { background: var(--warning-soft); border-color: var(--warning-line); }
+.rt-chip.low b { color: var(--warning); }
 .table.rt td .btn-group { box-shadow: var(--lift-1); border-radius: 9px; }
 
 
@@ -3245,20 +3244,13 @@ export default function ReportsPage() {
                     </td>
                     <td style={{ minWidth: 260 }}>
                       {metrics.length === 0 ? <span className="faint">—</span> : (
-                        <div className="rt-kpis">
-                          {metrics.map((m) => {
-                            const tone = onTarget(m.value, m.target);
-                            return (
-                              <div key={m.name} className="rt-kpi" title={m.target ? `target ${m.target}` : undefined}>
-                                <span className="rt-kpi-l">{m.name}</span>
-                                <span className="rt-kpi-v">
-                                  {tone && <i className={`rt-kpi-dot ${tone}`} />}
-                                  {m.value}
-                                  {m.target && <small>/ {m.target}</small>}
-                                </span>
-                              </div>
-                            );
-                          })}
+                        <div className="rt-chips">
+                          {metrics.map((m) => (
+                            <span key={m.name} className={`rt-chip ${onTarget(m.value, m.target) ?? ""}`}
+                              title={m.target ? `${m.name}: ${m.value} (target ${m.target})` : `${m.name}: ${m.value}`}>
+                              {m.name}<b>{m.value}</b>
+                            </span>
+                          ))}
                         </div>
                       )}
                     </td>
