@@ -1468,6 +1468,47 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .recipes-page .table td { vertical-align: middle; }
 .recipes-page .panel .btn { flex: none; }
 
+/* the recipe table: a titled card, airy rows with a family badge, a verified-setups meter, image pills and a
+   gradient edge on the hovered row */
+.rt-card { overflow: hidden; }
+.rt-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border);
+  background: radial-gradient(420px 120px at 100% 0%, rgba(var(--grad-b-rgb), 0.07), transparent 70%), var(--surface); }
+.rt-title { font-family: var(--font-display); font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+.table.rt th { background: linear-gradient(180deg, var(--surface-2), var(--surface-3)); padding: 10px 16px; font-size: 10.5px; letter-spacing: 0.09em;
+  color: var(--text-2); border-bottom: 1px solid var(--border); }
+.card > .table-wrap .table.rt th:first-child, .card > .table-wrap .table.rt th:last-child { border-radius: 0; }
+.table.rt th:first-child, .table.rt td:first-child { padding-left: 20px; }
+.table.rt th:last-child, .table.rt td:last-child { padding-right: 20px; }
+.table.rt td { padding: 14px 16px; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); transition: background-color 0.18s; }
+.table.rt tbody tr { animation: me-rise 0.45s var(--glide) both; }
+.table.rt tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+.table.rt tbody tr:hover td { background: color-mix(in srgb, var(--primary) 5%, var(--surface)); }
+.table.rt tbody tr td:first-child { position: relative; }
+.table.rt tbody tr td:first-child::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--side-accent); opacity: 0; transform: scaleY(0.4); transition: opacity 0.2s, transform 0.25s var(--glide); }
+.table.rt tbody tr:hover td:first-child::before { opacity: 1; transform: none; }
+.table.rt tbody tr.is-off td { opacity: 0.6; }
+.rt-fam { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rt-mono { width: 36px; height: 36px; border-radius: 11px; flex: none; display: grid; place-items: center; font-family: var(--font-display);
+  font-size: 13px; font-weight: 700; letter-spacing: 0.02em; color: #fff; background: var(--primary-grad);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 5px 12px -6px rgba(var(--grad-a-rgb), 0.75); transition: transform 0.3s var(--glide); }
+.table.rt tbody tr:hover .rt-mono { transform: rotate(-4deg) scale(1.06); }
+.rt-name { font-weight: 650; font-size: 14px; color: var(--text); max-width: 220px; }
+.rt-sub { font-size: 11.5px; color: var(--text-3); max-width: 220px; }
+.rt-meter { display: grid; gap: 6px; min-width: 120px; }
+.rt-meter-t { display: flex; align-items: baseline; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.rt-meter-t b { font-size: 14px; color: var(--text); }
+.rt-track { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; box-shadow: inset 0 1px 2px rgba(18, 21, 40, 0.08); }
+.rt-track i { display: block; height: 100%; border-radius: 99px; background: var(--primary-grad); transform-origin: left; animation: rt-grow 0.9s var(--glide) 0.2s both; }
+@keyframes rt-grow { from { transform: scaleX(0); } }
+.rt-image { display: inline-block; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+  font-family: var(--mono); font-size: 11.5px; color: var(--text); padding: 3px 9px; border-radius: 7px;
+  background: var(--surface-3); border: 1px solid var(--border); }
+.rt-image.is-default { color: var(--text-3); background: transparent; border-style: dashed; }
+.rt-date { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table.rt td.right .rt-sub { margin-left: auto; }
+@media (min-width: 1600px) { .recipes-page > .col:first-child { grid-column: span 9; } .recipes-page > .col:last-child { grid-column: span 3; } }
+
 
 
 
@@ -3022,6 +3063,14 @@ import { get, post } from "../../api/client";
 import type { Recipe } from "../../api/jobs";
 import { SourceChip } from "../../components/common/Chips";
 import { dateTime } from "../../utils/format";
+import { BookIcon } from "../../ui/icons";
+
+/** Up to two letters for the family badge: "Llama-3.1" → "LL", "Kimi-K2" → "KK". */
+const initials = (family: string) => {
+  const words = family.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
+  const two = words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : family.replace(/[^A-Za-z]/g, "").slice(0, 2);
+  return two.toUpperCase() || "?";
+};
 
 export default function RecipesPage() {
   const qc = useQueryClient();
@@ -3034,27 +3083,56 @@ export default function RecipesPage() {
   if (error || !data) return <Alert tone="error">{(error as Error)?.message}</Alert>;
   const drafts = data.filter((r) => r.status === "draft");
   const library = data.filter((r) => r.status !== "draft");
+  const cellTotal = library.reduce((n, r) => n + (r.cells ?? []).length, 0);
+  const verifiedTotal = library.reduce((n, r) => n + (r.cells ?? []).filter((c) => c.verified).length, 0);
 
   return (
     <Grid className="recipes-page">
       <Col xs={12} lg={8}>
-        <Card>
-          <Table dense>
-            <thead><tr><th>Model family</th><th>Source</th><th>Cells for our GPU</th><th>Image</th><th>Status</th><th>Updated</th></tr></thead>
+        <Card className="rt-card">
+          <div className="rt-head">
+            <span className="card-ico"><BookIcon size={18} /></span>
+            <div className="grow minw0">
+              <div className="rt-title">Serving recipes</div>
+              <div className="text-xs muted">{library.length} {library.length === 1 ? "recipe" : "recipes"} · {verifiedTotal} of {cellTotal} setups verified on our GPU</div>
+            </div>
+          </div>
+          <Table className="rt">
+            <thead><tr><th>Model family</th><th>Source</th><th>Setups for our GPU</th><th>Image</th><th>Status</th><th className="right">Updated</th></tr></thead>
             <tbody>
-              {library.map((r) => {
+              {library.map((r, i) => {
                 const cells = r.cells ?? [];
+                const ok = cells.filter((c) => c.verified).length;
+                const pct = cells.length ? Math.round((ok / cells.length) * 100) : 0;
+                const image = r.docker_images ? Object.values(r.docker_images)[0] : null;
+                const [date, time] = dateTime(r.fetched_at).split(", ");
                 return (
-                  <tr key={r.id}>
-                    <td className="fw-600 nowrap">{r.model_family}</td>
+                  <tr key={r.id} className={r.status === "active" ? undefined : "is-off"} style={{ animationDelay: `${Math.min(i, 12) * 0.04}s` }}>
+                    <td>
+                      <div className="rt-fam">
+                        <span className="rt-mono">{initials(r.model_family)}</span>
+                        <div className="minw0">
+                          <div className="rt-name truncate" title={r.model_family}>{r.model_family}</div>
+                          <div className="rt-sub truncate" title={r.source_ref ?? ""}>{r.source_ref ?? "no source file"}</div>
+                        </div>
+                      </div>
+                    </td>
                     <td><SourceChip source={r.source} /></td>
-                    <td className="nowrap">{cells.length} <span className="muted">({cells.filter((c) => c.verified).length} verified)</span></td>
-                    <td className="mono muted"><span className="truncate block" style={{ maxWidth: 220 }} title={r.docker_images ? Object.values(r.docker_images)[0] : "default"}>{r.docker_images ? Object.values(r.docker_images)[0] : "default"}</span></td>
-                    <td><Badge tone={r.status === "active" ? "success" : "neutral"} label={r.status} /></td>
-                    <td className="nowrap muted">{dateTime(r.fetched_at)}</td>
+                    <td>
+                      <div className="rt-meter" title={`${ok} of ${cells.length} setups verified`}>
+                        <div className="rt-meter-t"><b className="num">{ok}</b><span>/ {cells.length} verified</span></div>
+                        <div className="rt-track"><i style={{ width: `${pct}%` }} /></div>
+                      </div>
+                    </td>
+                    <td><span className={image ? "rt-image" : "rt-image is-default"} title={image ?? "default image"}>{image ?? "default"}</span></td>
+                    <td><Badge tone={r.status === "active" ? "success" : r.status === "rejected" ? "error" : "neutral"} label={r.status} /></td>
+                    <td className="right"><div className="rt-date">{date}</div>{time && <div className="rt-sub">{time}</div>}</td>
                   </tr>
                 );
               })}
+              {library.length === 0 && (
+                <tr><td colSpan={6} className="tc muted" style={{ padding: 32 }}>No recipes yet. They arrive from the SGLang cookbook when a job is created.</td></tr>
+              )}
             </tbody>
           </Table>
         </Card>
