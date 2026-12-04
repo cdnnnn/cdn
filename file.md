@@ -1470,7 +1470,7 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .recipes-page .table td { vertical-align: middle; }
 .recipes-page .panel .btn { flex: none; }
 
-/* the recipe table: a titled card, airy rows with a family badge, a verified-setups meter, image pills and a
+/* the recipe table: a titled card, airy rows, a verified-setups meter, image pills and a
    gradient edge on the hovered row */
 .rt-card { overflow: hidden; }
 .rt-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border);
@@ -1491,10 +1491,6 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .table.rt tbody tr:hover td:first-child::before { opacity: 1; transform: none; }
 .table.rt tbody tr.is-off td { opacity: 0.6; }
 .rt-fam { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.rt-mono { width: 36px; height: 36px; border-radius: 11px; flex: none; display: grid; place-items: center; font-family: var(--font-display);
-  font-size: 13px; font-weight: 700; letter-spacing: 0.02em; color: #fff; background: var(--primary-grad);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 5px 12px -6px rgba(var(--grad-a-rgb), 0.75); transition: transform 0.3s var(--glide); }
-.table.rt tbody tr:hover .rt-mono { transform: rotate(-4deg) scale(1.06); }
 .rt-name { font-weight: 650; font-size: 14px; color: var(--text); max-width: 220px; }
 .rt-sub { font-size: 11.5px; color: var(--text-3); max-width: 220px; }
 .rt-meter { display: grid; gap: 6px; min-width: 120px; }
@@ -3066,12 +3062,6 @@ import { SourceChip } from "../../components/common/Chips";
 import { dateTime } from "../../utils/format";
 import { BookIcon } from "../../ui/icons";
 
-/** Up to two letters for the family badge: "Llama-3.1" → "LL", "Kimi-K2" → "KK". */
-const initials = (family: string) => {
-  const words = family.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
-  const two = words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : family.replace(/[^A-Za-z]/g, "").slice(0, 2);
-  return two.toUpperCase() || "?";
-};
 
 export default function RecipesPage() {
   const qc = useQueryClient();
@@ -3111,7 +3101,6 @@ export default function RecipesPage() {
                   <tr key={r.id} className={r.status === "active" ? undefined : "is-off"} style={{ animationDelay: `${Math.min(i, 12) * 0.04}s` }}>
                     <td>
                       <div className="rt-fam">
-                        <span className="rt-mono">{initials(r.model_family)}</span>
                         <div className="minw0">
                           <div className="rt-name truncate" title={r.model_family}>{r.model_family}</div>
                           <div className="rt-sub truncate" title={r.source_ref ?? ""}>{r.source_ref ?? "no source file"}</div>
