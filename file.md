@@ -1511,17 +1511,11 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .rt-date { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .table.rt td.right .rt-sub { margin-left: auto; }
 
-/* Reports: the summary of each report as simple rounded chips (name, then the value in bold); a chip with a target
-   is tinted green when it met the target and amber when it missed */
+/* Reports: the summary of each report as plain, neutral pill chips ("GPU util 71%") that wrap neatly */
 .rt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.rt-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border-radius: 999px; white-space: nowrap;
-  font-size: 12px; font-weight: 500; color: var(--text-2); background: var(--primary-soft);
-  border: 1px solid color-mix(in srgb, var(--primary) 16%, transparent); }
-.rt-chip b { font-weight: 700; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
-.rt-chip.ok { background: var(--success-soft); border-color: var(--success-line); }
-.rt-chip.ok b { color: var(--success); }
-.rt-chip.low { background: var(--warning-soft); border-color: var(--warning-line); }
-.rt-chip.low b { color: var(--warning); }
+.rt-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
+  font-size: 12px; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); }
+.rt-chip b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .table.rt td .btn-group { box-shadow: var(--lift-1); border-radius: 9px; }
 
 
@@ -3197,13 +3191,6 @@ import { dateOnly } from "../../utils/format";
 
 const FORMATS = [["xlsx", "Excel"], ["md", "Markdown"], ["csv", "CSV"], ["json", "JSON"]] as const;
 
-/** "ok" when a metric meets its target, "low" when it misses, null when there is no target to compare. */
-const onTarget = (value: string | number, target?: string): "ok" | "low" | null => {
-  const v = parseFloat(String(value)), t = parseFloat(String(target ?? "").replace(/^[^0-9.-]+/, ""));
-  if (!target || Number.isNaN(v) || Number.isNaN(t)) return null;
-  return v >= t ? "ok" : "low";
-};
-
 /** Day of the month for the badge ("03"), from the report's start date. */
 const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "–" : String(d.getDate()).padStart(2, "0"); };
 
@@ -3246,9 +3233,9 @@ export default function ReportsPage() {
                       {metrics.length === 0 ? <span className="faint">—</span> : (
                         <div className="rt-chips">
                           {metrics.map((m) => (
-                            <span key={m.name} className={`rt-chip ${onTarget(m.value, m.target) ?? ""}`}
+                            <span key={m.name} className="rt-chip"
                               title={m.target ? `${m.name}: ${m.value} (target ${m.target})` : `${m.name}: ${m.value}`}>
-                              {m.name}<b>{m.value}</b>
+                              {m.name} <b>{m.value}</b>
                             </span>
                           ))}
                         </div>
