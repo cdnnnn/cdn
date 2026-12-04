@@ -1389,6 +1389,16 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
   .sidebar-slot, .sidebar *, .sb-ind { transition: none !important; }
 }
 
+/* 9. Large screens: wider than 1800px, everything is drawn 12% larger (text, spacing and icons together,
+   so proportions stay the same), as in the reference app. Change --zoom to tune it.
+   --vh is one viewport-height unit in zoomed pixels, so full-height areas still fit the window exactly. */
+@media (min-width: 1800px) {
+  html { --zoom: 1.12; zoom: var(--zoom); --vh: calc(1vh / var(--zoom)); --vw: calc(1vw / var(--zoom)); }
+}
+.shell { min-height: calc(100 * var(--vh, 1vh)); }
+.sidebar-slot { height: calc(100 * var(--vh, 1vh)); }
+.login { min-height: calc(100 * var(--vh, 1vh)); }
+
 
 
 
@@ -1578,7 +1588,7 @@ export function Spinner({ size = 22, className, style }: { size?: number; classN
 
 /** A centred spinner block, for a page or card that is still loading. */
 export function Loading({ pad = 48, full }: { pad?: number; full?: boolean }) {
-  return <div className="center" style={{ padding: pad, minHeight: full ? "100vh" : undefined }}><Spinner size={28} /></div>;
+  return <div className="center" style={{ padding: pad, minHeight: full ? "calc(100 * var(--vh, 1vh))" : undefined }}><Spinner size={28} /></div>;
 }
 
 export function Empty({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
@@ -1704,6 +1714,12 @@ export function Radio({ label, className, ...rest }: Omit<InputHTMLAttributes<HT
 
 // ---------------------------------------------------------------- tooltip & collapse
 
+/** The CSS zoom on <html> (1.12 on screens wider than 1800px, see rich.css; otherwise 1). */
+export function pageZoom(): number {
+  const z = parseFloat(getComputedStyle(document.documentElement).zoom);
+  return Number.isFinite(z) && z > 0 ? z : 1;
+}
+
 /** Hover / focus tooltip, drawn in a portal so tables and scroll boxes never clip it. */
 export function Tooltip({ title, children, block, placement = "top", className, style }: {
   title: ReactNode; children: ReactNode; block?: boolean; placement?: "top" | "bottom"; className?: string; style?: CSSProperties;
@@ -1714,10 +1730,15 @@ export function Tooltip({ title, children, block, placement = "top", className, 
   const [pos, setPos] = useState<{ left: number; top: number; below: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!open || !ref.current || !tip.current) return;
-    const r = ref.current.getBoundingClientRect();
-    const t = tip.current.getBoundingClientRect();
+    // on wide screens the page is drawn with CSS zoom (rich.css); measured boxes are in screen pixels,
+    // positions are set in page pixels, so convert back
+    const z = pageZoom();
+    const sr = ref.current.getBoundingClientRect();
+    const st = tip.current.getBoundingClientRect();
+    const r = { top: sr.top / z, bottom: sr.bottom / z, left: sr.left / z, width: sr.width / z };
+    const t = { width: st.width / z, height: st.height / z };
     const below = placement === "bottom" || r.top - t.height - 10 < 0;
-    const left = Math.min(window.innerWidth - t.width - 8, Math.max(8, r.left + r.width / 2 - t.width / 2));
+    const left = Math.min(window.innerWidth / z - t.width - 8, Math.max(8, r.left + r.width / 2 - t.width / 2));
     setPos({ left, top: below ? r.bottom + 8 : r.top - t.height - 8, below });
   }, [open, placement, title]);
   useEffect(() => {
@@ -4896,14 +4917,4 @@ public/favicon-classic.svg   (still present, delete it)
 
 
 
-
-I'm attaching model-eval-all-changes.txt. It holds the full, final content of several files from my React/TypeScript frontend. Each file starts with a comment line giving its path relative to the frontend root, followed by its complete content. Blank lines separate the files. A list of deleted files is at the end.
-
-Please apply it to my project:
-1. Split the file at each path comment. For each file, overwrite (or create) the file at that exact path with its content, unchanged. Don't merge, reformat or "improve" anything. Leave out the path comment line itself.
-2. Delete the files listed as deleted.
-3. Don't touch any file that isn't listed.
-4. Run npm install, then npm run build, and fix only real build errors that the copy caused. Report every error.
-5. At the end, list every file you created, overwrote or deleted.
-
-If a path doesn't exist in my project, or a file looks cut off, stop and ask me instead of guessing.
+//model-eval-all-changes.txt
