@@ -1400,29 +1400,52 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .login { min-height: calc(100 * var(--vh, 1vh)); }
 
 /* 10. Logo "Peak M" motion (see Logo.tsx). Slow, soft and always on; the global reduced-motion rule in app.css stops it.
-   On first appearance the M draws itself and the spark pops; then a light glides along the M every 7 s,
-   the spark breathes with a fading ring, a shine crosses the tile every 9 s and "Eval" flows between emerald and sky. */
+   The M keeps drawing itself, holding and erasing (below); a shine crosses the tile every 9 s and "Eval" flows
+   between emerald and sky. */
 .pm .pm-m { stroke-opacity: 0.92; }
 .pm .pm-glow { stroke-opacity: 0; stroke-dasharray: 16 184; filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.9)); }
 .pm .pm-spark, .pm .pm-ring { transform-box: fill-box; transform-origin: center; }
 .pm .pm-ring { opacity: 0; }
 .pm .pm-shine { transform-box: view-box; transform-origin: 0 0; transform: translateX(-10px) rotate(20deg); }
 
-.pm.is-animated .pm-m { stroke-dasharray: 100; animation: pm-draw 1.1s var(--glide) 0.1s both; }
-.pm.is-animated .pm-rise { stroke-dasharray: 100; animation: pm-draw 0.5s var(--glide) 1s both; }
-.pm.is-animated .pm-spark { animation: pm-pop 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) 1.3s both, pm-breathe 3.6s ease-in-out 2s infinite; }
-.pm.is-animated .pm-ring { animation: pm-ring 3.6s ease-out 2s infinite; }
-.pm.is-animated .pm-glow { animation: pm-glide 7s ease-in-out 2.2s infinite; }
+/* one 9 s cycle, repeated forever: draw the M, raise the line, pop the spark, hold (the spark breathes and a light
+   glides along the M), then erase in reverse (spark, line, M) and draw again */
+.pm.is-animated .pm-m { stroke-dasharray: 100; animation: pm-m 9s var(--glide) infinite both; }
+.pm.is-animated .pm-rise { stroke-dasharray: 100; animation: pm-rise 9s ease-in-out infinite both; }
+.pm.is-animated .pm-spark { animation: pm-spark 9s ease-in-out infinite both; }
+.pm.is-animated .pm-ring { animation: pm-ring 9s ease-out infinite both; }
+.pm.is-animated .pm-glow { animation: pm-glide 9s ease-in-out infinite both; }
 .pm.is-animated .pm-shine { animation: pm-shine 9s ease-in-out 3s infinite both; }
-@keyframes pm-draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-@keyframes pm-pop { from { transform: scale(0); } }
-@keyframes pm-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.16); } }
-@keyframes pm-ring { 0% { opacity: 0.7; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.3); } }
+@keyframes pm-m {
+  0% { stroke-dashoffset: 100; }
+  14%, 82% { stroke-dashoffset: 0; }
+  96%, 100% { stroke-dashoffset: 100; }
+}
+@keyframes pm-rise {
+  0%, 13% { stroke-dashoffset: 100; }
+  19%, 76% { stroke-dashoffset: 0; }
+  81%, 100% { stroke-dashoffset: 100; }
+}
+@keyframes pm-spark {
+  0%, 18% { transform: scale(0); }
+  22% { transform: scale(1.25); }
+  25% { transform: scale(1); }
+  40% { transform: scale(1.14); }
+  55% { transform: scale(1); }
+  68% { transform: scale(1.14); }
+  72% { transform: scale(1); }
+  76%, 100% { transform: scale(0); }
+}
+@keyframes pm-ring {
+  0%, 24% { opacity: 0; transform: scale(1); }
+  25% { opacity: 0.7; transform: scale(1); }
+  45%, 100% { opacity: 0; transform: scale(2.3); }
+}
 @keyframes pm-glide {
-  0% { stroke-dashoffset: 16; stroke-opacity: 0; }
-  8% { stroke-opacity: 1; }
-  50% { stroke-dashoffset: -100; stroke-opacity: 1; }
-  56%, 100% { stroke-dashoffset: -100; stroke-opacity: 0; }
+  0%, 30% { stroke-dashoffset: 16; stroke-opacity: 0; }
+  34% { stroke-opacity: 1; }
+  62% { stroke-dashoffset: -100; stroke-opacity: 1; }
+  66%, 100% { stroke-dashoffset: -100; stroke-opacity: 0; }
 }
 @keyframes pm-shine { 0% { transform: translateX(-10px) rotate(20deg); } 40%, 100% { transform: translateX(80px) rotate(20deg); } }
 
@@ -2150,9 +2173,9 @@ export default function AppShell() {
 
 // Model Eval logo, "Peak M": a soft squircle in the emerald-to-sky brand gradient holding an M drawn as a results
 // chart, with a line rising to a white spark on the best run. Same drawing as public/favicon.svg.
-// Motion (styles in rich.css): the M draws itself in and the spark pops on first appearance; after that a soft light
-// glides along the M, the spark breathes, a shine crosses the tile now and then and "Eval" slowly flows between
-// emerald and sky. Everything is slow and low-contrast, and it stops when the system asks for reduced motion.
+// Motion (styles in rich.css), on a slow 9 s loop: the M draws itself, the line rises and the spark pops; while it
+// holds, the spark breathes and a soft light glides along the M; then it erases in reverse and draws again.
+// A shine crosses the tile now and then and "Eval" slowly flows between emerald and sky. Everything is slow and low-contrast, and it stops when the system asks for reduced motion.
 import { useId } from "react";
 
 export const APP_NAME = "Model Eval";
