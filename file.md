@@ -2746,6 +2746,241 @@ export default function JobsPage() {
 
 
 
+/* ===== FILE: src/pages/Jobs/SubmitJobPage.tsx ===== */
+
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card, CardBody, CardHeader, Col, Grid, Row, Select, Tabs, TextArea, TextField } from "../../ui";
+import { EditIcon, UploadIcon } from "../../ui/icons";
+import BatchUpload from "./BatchUpload";
+import { get, post } from "../../api/client";
+import type { Job } from "../../api/jobs";
+import type { Server, SettingsSection } from "../../api/types";
+import { serverLabel } from "../../utils/format";
+
+interface Form {
+  model_name: string; model_path: string; base_accuracy: string; docker_command: string; image: string;
+  thinking: string; max_tokens: string; temperature: string; presence_penalty: string; top_k: string;
+  metric: string; concurrency: string; ttft_p95_ms: string; tpot_p95_ms: string; workload: string;
+  fp8: string; bf16: string; nvfp4: string; draft: string; hf_model_id: string; pin: string; exclude: string;
+  history_mode: string; priority: string;
+}
+
+const EMPTY: Form = {
+  model_name: "", model_path: "", base_accuracy: "", docker_command: "", image: "",
+  thinking: "recipe", max_tokens: "", temperature: "", presence_penalty: "", top_k: "",
+  metric: "tps_per_gpu", concurrency: "64", ttft_p95_ms: "", tpot_p95_ms: "", workload: "random-8k-1k",
+  fp8: "", bf16: "", nvfp4: "", draft: "", hf_model_id: "", pin: "", exclude: "", history_mode: "", priority: "0",
+};
+
+type Errors = Partial<Record<keyof Form, string>>;
+const isAbs = (p: string) => p.startsWith("/") && !p.split("/").includes("..");
+
+function validate(f: Form): Errors {
+  const e: Errors = {};
+  if (!f.model_name.trim()) e.model_name = "Enter a job name";
+  if (!f.model_path.trim()) e.model_path = "Enter the model folder on the GPU server";
+  else if (!isAbs(f.model_path.trim())) e.model_path = "Use an absolute path, e.g. /data/models/my-model";
+  const acc = Number(f.base_accuracy);
+  if (!f.base_accuracy.trim()) e.base_accuracy = "Enter the GSM8K base accuracy";
+  else if (Number.isNaN(acc) || acc <= 0 || acc > 100) e.base_accuracy = "A number between 0 and 100";
+  for (const k of ["fp8", "bf16", "nvfp4", "draft"] as const) {
+    if (f[k].trim() && !isAbs(f[k].trim())) e[k] = "Use an absolute path";
+  }
+  for (const k of ["max_tokens", "temperature", "concurrency", "ttft_p95_ms", "tpot_p95_ms"] as const) {
+    if (f[k].trim() && (Number.isNaN(Number(f[k])) || Number(f[k]) < 0)) e[k] = "Enter a positive number";
+  }
+  // same limits as the server checks
+  const pres = Number(f.presence_penalty);
+  if (f.presence_penalty.trim() && (Number.isNaN(pres) || pres < -2 || pres > 2)) e.presence_penalty = "Between -2 and 2";
+  const topK = Number(f.top_k);
+  if (f.top_k.trim() && (!Number.isInteger(topK) || topK === 0 || topK < -1 || topK > 1000)) e.top_k = "-1 (off) or 1 to 1000";
+  return e;
+}
+
+const opt = (v: string) => (v.trim() ? v.trim() : null);
+const optNum = (v: string) => (v.trim() ? Number(v) : null);
+
+export default function SubmitJobPage() {
+  const [f, setF] = useState<Form>(EMPTY);
+  const [errors, setErrors] = useState<Errors>({});
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const mode = params.get("mode") === "yaml" ? "yaml" : "form";
+  const qc = useQueryClient();
+  const { data: servers } = useQuery({ queryKey: ["servers"], queryFn: () => get<Server[]>("/settings/servers") });
+  const { data: perf } = useQuery({ queryKey: ["settings", "performance"], queryFn: () => get<SettingsSection>("/settings/performance") });
+  const stabilityMin = Number(perf?.stability_minutes ?? 30);
+  const target = servers?.find((s) => s.enabled && s.role === "test");
+  const images = (target?.last_check?.images ?? []).filter((i) => i.sglang).map((i) => i.tag);
+
+  const set = (k: keyof Form) => (e: { target: { value: string } }) => {
+    setF((s) => ({ ...s, [k]: e.target.value }));
+    if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
+  };
+  type Extra = { hint?: string; placeholder?: string; inputMode?: "decimal" | "numeric"; multiline?: boolean };
+  const field = (k: keyof Form, label: string, { hint, multiline, ...extra }: Extra = {}) => multiline
+    ? <TextArea label={label} value={f[k]} onChange={set(k)} error={!!errors[k]} helperText={errors[k] ?? hint} rows={3}
+        inputStyle={{ fontFamily: "var(--mono)", fontSize: 13 }} {...extra} />
+    : <TextField label={label} value={f[k]} onChange={set(k)} error={!!errors[k]} helperText={errors[k] ?? hint} {...extra} />;
+  const select = (k: keyof Form, label: string, options: { value: string; label: string }[], hint?: string) => (
+    <Select label={label} value={f[k]} onChange={set(k)} helperText={hint} options={options} />
+  );
+
+  const submit = useMutation({
+    mutationFn: () => post<Job>("/jobs", {
+      model_name: f.model_name.trim(), model_path: f.model_path.trim(), base_accuracy: Number(f.base_accuracy),
+      docker_command: opt(f.docker_command), image: opt(f.image),
+      eval_settings: {
+        thinking: f.thinking, max_tokens: optNum(f.max_tokens), temperature: optNum(f.temperature),
+        presence_penalty: optNum(f.presence_penalty), top_k: optNum(f.top_k),
+      },
+      goal: { metric: f.metric, concurrency: Number(f.concurrency || 64), ttft_p95_ms: optNum(f.ttft_p95_ms),
+        tpot_p95_ms: optNum(f.tpot_p95_ms) },
+      workload: f.workload,
+      extra_paths: { fp8: opt(f.fp8), bf16: opt(f.bf16), nvfp4: opt(f.nvfp4), draft: opt(f.draft) },
+      hf_model_id: opt(f.hf_model_id), pins: { pin: opt(f.pin), exclude: opt(f.exclude) },
+      history_mode: f.history_mode || null, priority: Number(f.priority || 0),
+    }),
+    onSuccess: (job) => { qc.invalidateQueries({ queryKey: ["jobs"] }); navigate(`/jobs/${job.id}`); },
+  });
+
+  const onSubmit = () => {
+    const e = validate(f);
+    setErrors(e);
+    if (Object.keys(e).length === 0) submit.mutate();
+  };
+
+  const section = (n: number, t: string, note?: string) => (
+    <div className="row" style={{ gap: 10, margin: "28px 0 14px", alignItems: "baseline" }}>
+      <span className="overline" style={{ color: "var(--primary)" }}>{String(n).padStart(2, "0")}</span>
+      <span className="subtitle">{t}</span>
+      {note && <span className="text-xs muted">{note}</span>}
+    </div>
+  );
+  const G = 16;
+
+  return (
+    <Grid>
+      <Col xs={12} lg={8}>
+        <Card>
+          <CardBody>
+            <Tabs value={mode} onChange={(v) => setParams(v === "yaml" ? { mode: "yaml" } : {}, { replace: true })}
+              items={[
+                { value: "form", label: "Single job", icon: <EditIcon size={16} /> },
+                { value: "yaml", label: "Upload YAML", icon: <UploadIcon size={16} /> },
+              ]} />
+            {mode === "yaml" ? <BatchUpload /> : (<>
+            {section(1, "Model")}
+            <Grid gap={G}>
+              <Col xs={12} sm={6}>{field("model_name", "Job name *")}</Col>
+              <Col xs={12} sm={6}>{field("base_accuracy", "Base accuracy — GSM8K % *", { inputMode: "decimal" })}</Col>
+              <Col xs={12}>{field("model_path", `Model path on ${target ? serverLabel(target) : "the GPU server"} *`, { hint: "Folder with config.json, tokenizer and safetensors weights", placeholder: "/data/models/my-model" })}</Col>
+            </Grid>
+
+            {section(2, "Launch command", "optional")}
+            <Grid gap={G}>
+              <Col xs={12}>{field("docker_command", "Docker command", { multiline: true, placeholder: "docker run … sglang serve …   (empty = SGLang cookbook recipe for this model)", hint: "Used as written (docker options, env, mounts, SGLang settings). Only GPUs, port, container name, restart and metrics are set by the system." })}</Col>
+              <Col xs={12}>
+                {select("image", "SGLang image", [
+                  { value: "", label: f.docker_command.trim() ? "From your Docker command" : `Default — ${target?.default_image ?? "server default"}` },
+                  ...images.filter((i) => i !== target?.default_image).map((i) => ({ value: i, label: i })),
+                ])}
+              </Col>
+            </Grid>
+
+            {section(3, "Evaluation settings", "optional — empty = the model profile's values, else the defaults")}
+            <Grid gap={G}>
+              <Col xs={12} sm={4}>
+                {select("thinking", "Thinking", [{ value: "recipe", label: "Model default" }, { value: "on", label: "On" }, { value: "off", label: "Off" }])}
+              </Col>
+              <Col xs={12} sm={4}>{field("max_tokens", "Max tokens", { placeholder: "from profile" })}</Col>
+              <Col xs={12} sm={4}>{field("temperature", "Temperature", { placeholder: "from profile" })}</Col>
+              <Col xs={12} sm={4}>{field("presence_penalty", "Presence penalty", { placeholder: "from profile", hint: "-2 to 2; discourages repeating. High values can lower GSM8K (it penalises numbers too)", inputMode: "decimal" })}</Col>
+              <Col xs={12} sm={4}>{field("top_k", "Top-k", { placeholder: "from profile", hint: "-1 = off", inputMode: "numeric" })}</Col>
+            </Grid>
+
+            {section(4, "Goal")}
+            <Grid gap={G}>
+              <Col xs={12} sm={4}>
+                {select("metric", "Optimize for", [
+                  { value: "tps_per_gpu", label: "Throughput — tok/s per GPU" }, { value: "ttft", label: "Lowest TTFT" }, { value: "tpot", label: "Lowest TPOT" },
+                ])}
+              </Col>
+              <Col xs={12} sm={4}>
+                {select("concurrency", "Target concurrency", ["1", "16", "64", "256"].map((c) => ({ value: c, label: `c${c}` })))}
+              </Col>
+              <Col xs={12} sm={4}>
+                {select("workload", "Workload", [
+                  { value: "random-8k-1k", label: "8k in / 1k out (cookbook)" }, { value: "chat-1k-1k", label: "Chat 1k / 1k" },
+                  { value: "reasoning-1k-8k", label: "Reasoning 1k / 8k" },
+                ])}
+              </Col>
+              <Col xs={12} sm={6}>{field("ttft_p95_ms", "Limit: TTFT p95 (ms, optional)")}</Col>
+              <Col xs={12} sm={6}>{field("tpot_p95_ms", "Limit: TPOT p95 (ms, optional)")}</Col>
+            </Grid>
+
+            {section(5, "Extra files", "optional")}
+            <Grid gap={G}>
+              <Col xs={12} sm={4}>{field("fp8", "FP8 checkpoint path")}</Col>
+              <Col xs={12} sm={4}>{field("bf16", "BF16 checkpoint path")}</Col>
+              <Col xs={12} sm={4}>{field("nvfp4", "NVFP4 checkpoint path")}</Col>
+              <Col xs={12} sm={6}>{field("draft", "Draft model path (speculative decoding)")}</Col>
+              <Col xs={12} sm={6}>{field("hf_model_id", "Hugging Face model ID", { hint: "To download missing tokenizer files" })}</Col>
+            </Grid>
+
+            {section(6, "Advanced")}
+            <Grid gap={G}>
+              <Col xs={12} sm={6}>{field("pin", "Always use (pin)", { placeholder: "e.g. --tp 8" })}</Col>
+              <Col xs={12} sm={6}>{field("exclude", "Never use (exclude)", { placeholder: "e.g. --kv-cache-dtype nvfp4" })}</Col>
+              <Col xs={12} sm={6}>
+                {select("history_mode", "If this model was tested before", [
+                  { value: "", label: "Automatic" }, { value: "verify", label: "Verify only" },
+                  { value: "reuse", label: "Search again, reuse history" }, { value: "fresh", label: "Fresh search" },
+                ], "Default: verify only when model and setup are unchanged")}
+              </Col>
+              <Col xs={12} sm={6}>
+                {select("priority", "Priority", [0, 1, 2, 3, 5, 10].map((p) => ({ value: String(p), label: p === 0 ? "Normal (0)" : String(p) })),
+                  "Higher runs first among waiting jobs")}
+              </Col>
+            </Grid>
+
+            <div className="divider" style={{ margin: "28px 0 20px" }} />
+            {Object.keys(errors).length > 0 && <Alert tone="error" className="mb-16">Please fix the highlighted fields.</Alert>}
+            {submit.isError && <Alert tone="error" className="mb-16">{(submit.error as Error).message}</Alert>}
+            <Row gap={8} justify="flex-end">
+              <Button onClick={() => navigate("/jobs")}>Cancel</Button>
+              <Button variant="solid" onClick={onSubmit} disabled={submit.isPending}>{submit.isPending ? "Submitting…" : "Submit job"}</Button>
+            </Row>
+            </>)}
+          </CardBody>
+        </Card>
+      </Col>
+      <Col xs={12} lg={4}>
+        <Card style={{ position: "sticky", top: 84 }}>
+          <CardBody>
+            <CardHeader title="What happens next" />
+            <ol className="steps-list">
+              <li>Checks the path, files and image on {target ? serverLabel(target) : "the GPU server"}; the recipe agent searches GitHub and LMSYS</li>
+              <li>Waits until the server is free</li>
+              <li>Baseline with the safest config</li>
+              <li>Phase A — accuracy loop (GSM8K)</li>
+              <li>Phase B — performance search, stops on plateau</li>
+              <li>Re-test top 2 · full GSM8K · {stabilityMin}-min stability test</li>
+              <li>Validation report + proposed deployment command</li>
+            </ol>
+            {!target && servers && <Alert tone="warning" className="mt-16">No GPU server with role “test” — add one in Settings.</Alert>}
+          </CardBody>
+        </Card>
+      </Col>
+    </Grid>
+  );
+}
+
+
+
+
 /* ===== FILE: package-lock.json ===== */
 
 {
