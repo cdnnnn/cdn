@@ -1470,7 +1470,7 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .recipes-page .table td { vertical-align: middle; }
 .recipes-page .panel .btn { flex: none; }
 
-/* the recipe table: a titled card, airy rows, a verified-setups meter, image pills and a
+/* the recipe and report tables: a titled card, airy rows with a small badge, a verified-setups meter, image pills and a
    gradient edge on the hovered row */
 .rt-card { overflow: hidden; }
 .rt-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border);
@@ -1491,6 +1491,11 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .table.rt tbody tr:hover td:first-child::before { opacity: 1; transform: none; }
 .table.rt tbody tr.is-off td { opacity: 0.6; }
 .rt-fam { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rt-mono { width: 30px; height: 30px; border-radius: 6px; flex: none; display: grid; place-items: center; font-family: var(--font-display);
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.02em; color: #fff; background: var(--primary-grad);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 10px -5px rgba(var(--grad-a-rgb), 0.75); transition: transform 0.3s var(--glide); }
+.table.rt tbody tr:hover .rt-mono { transform: rotate(-4deg) scale(1.06); }
+.rt-mono.sky { background: linear-gradient(135deg, #0EA5E9, #10B981); }
 .rt-name { font-weight: 650; font-size: 14px; color: var(--text); max-width: 220px; }
 .rt-sub { font-size: 11.5px; color: var(--text-3); max-width: 220px; }
 .rt-meter { display: grid; gap: 6px; min-width: 120px; }
@@ -1505,6 +1510,13 @@ body { font-family: var(--font); letter-spacing: 0.003em; }
 .rt-image.is-default { color: var(--text-3); background: transparent; border-style: dashed; }
 .rt-date { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .table.rt td.right .rt-sub { margin-left: auto; }
+
+/* Reports: the metrics of each report as small chips */
+.rt-metrics { display: flex; flex-wrap: wrap; gap: 6px; }
+.rt-metric { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 9px; border-radius: 7px; font-size: 12px; white-space: nowrap;
+  background: var(--surface-3); border: 1px solid var(--border); color: var(--text-2); }
+.rt-metric b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.table.rt td .btn-group { box-shadow: var(--lift-1); border-radius: 9px; }
 
 
 
@@ -3062,6 +3074,13 @@ import { SourceChip } from "../../components/common/Chips";
 import { dateTime } from "../../utils/format";
 import { BookIcon } from "../../ui/icons";
 
+/** Up to two letters for the family badge: "Llama-3.1" → "LL", "Kimi-K2" → "KK". */
+const initials = (family: string) => {
+  const words = family.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
+  const two = words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : family.replace(/[^A-Za-z]/g, "").slice(0, 2);
+  return two.toUpperCase() || "?";
+};
+
 
 export default function RecipesPage() {
   const qc = useQueryClient();
@@ -3101,6 +3120,7 @@ export default function RecipesPage() {
                   <tr key={r.id} className={r.status === "active" ? undefined : "is-off"} style={{ animationDelay: `${Math.min(i, 12) * 0.04}s` }}>
                     <td>
                       <div className="rt-fam">
+                        <span className="rt-mono">{initials(r.model_family)}</span>
                         <div className="minw0">
                           <div className="rt-name truncate" title={r.model_family}>{r.model_family}</div>
                           <div className="rt-sub truncate" title={r.source_ref ?? ""}>{r.source_ref ?? "no source file"}</div>
@@ -3153,6 +3173,93 @@ export default function RecipesPage() {
         </CardBody></Card>
       </Col>
     </Grid>
+  );
+}
+
+
+
+
+/* ===== FILE: src/pages/Reports/ReportsPage.tsx ===== */
+
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, ButtonGroup, Card, Empty, Loading, Table, Tabs } from "../../ui";
+import { DocumentIcon, DownloadIcon } from "../../ui/icons";
+import { get } from "../../api/client";
+import type { Report } from "../../api/jobs";
+import { dateOnly } from "../../utils/format";
+
+const FORMATS = [["xlsx", "Excel"], ["md", "Markdown"], ["csv", "CSV"], ["json", "JSON"]] as const;
+
+/** Day of the month for the badge ("03"), from the report's start date. */
+const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "–" : String(d.getDate()).padStart(2, "0"); };
+
+export default function ReportsPage() {
+  const [type, setType] = useState<"daily" | "weekly">("daily");
+  const { data, isLoading, error } = useQuery({ queryKey: ["reports", type], queryFn: () => get<Report[]>(`/reports?type=${type}`) });
+  return (
+    <div>
+      <Tabs value={type} onChange={setType}
+        items={[{ value: "daily", label: "Daily reports" }, { value: "weekly", label: "Weekly reports" }]} />
+      {isLoading && <Loading />}
+      {error && <Alert tone="error">{(error as Error).message}</Alert>}
+      {data && data.length === 0 && <Empty>No {type} reports yet — the first one is created at the scheduled time.</Empty>}
+      {data && data.length > 0 && (
+        <Card className="rt-card">
+          <div className="rt-head">
+            <span className="card-ico"><DocumentIcon size={18} /></span>
+            <div className="grow minw0">
+              <div className="rt-title">{type === "daily" ? "Daily reports" : "Weekly reports"}</div>
+              <div className="text-xs muted">{data.length} {data.length === 1 ? "report" : "reports"} · download any of them as Excel, Markdown, CSV or JSON</div>
+            </div>
+          </div>
+          <Table className="rt">
+            <thead><tr><th>Report</th><th>Summary</th><th className="right">Download</th></tr></thead>
+            <tbody>
+              {data.map((r, i) => {
+                const metrics = r.summary?.metrics ?? [];
+                return (
+                  <tr key={r.id} style={{ animationDelay: `${Math.min(i, 12) * 0.04}s` }}>
+                    <td>
+                      <div className="rt-fam">
+                        <span className={type === "daily" ? "rt-mono" : "rt-mono sky"} title={dateOnly(r.period_start)}>{type === "daily" ? day(r.period_start) : "W"}</span>
+                        <div className="minw0">
+                          <div className="rt-name nowrap">{type === "daily" ? dateOnly(r.period_start) : `${dateOnly(r.period_start)} – ${dateOnly(r.period_end)}`}</div>
+                          <div className="rt-sub">{type === "daily" ? "Daily report" : "Weekly report"}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td style={{ minWidth: 260 }}>
+                      {metrics.length === 0 ? <span className="faint">—</span> : (
+                        <div className="rt-metrics">
+                          {metrics.map((m) => (
+                            <span key={m.name} className="rt-metric" title={m.target ? `target ${m.target}` : undefined}>{m.name} <b>{m.value}</b></span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="right nowrap">
+                      {/* one compact row of download buttons */}
+                      <ButtonGroup>
+                        {FORMATS.map(([f, l], k) => (
+                          <Button key={f} size="sm" variant="outline" href={`/api/reports/${r.id}/download?format=${f}`}
+                            startIcon={k === 0 ? <DownloadIcon size={14} /> : undefined}>{l}</Button>
+                        ))}
+                      </ButtonGroup>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      {type === "weekly" && (
+        <p className="text-sm muted mt-16">
+          Weekly report: the 5 utilization metrics (GPU utilization %, MFU %, daily tokens, models validated / month, job completion %), the run log of the week and next week's queue plan.
+        </p>
+      )}
+    </div>
   );
 }
 
