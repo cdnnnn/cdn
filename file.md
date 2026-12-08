@@ -5327,11 +5327,6 @@ export default function NewEvaluation() {
 
 
 
-
-
-
-
-
 @use '../../styles/_variables' as *;
 
 // ===========================================================================
@@ -11370,32 +11365,52 @@ $ev-base-font: 0.8125rem;
 }
 
 // ---------------------------------------------------------------------------
-// Side panes: soft gradient background
-// A faint signal-tinted glow at the top right, then a gentle top-to-bottom
-// fade from a hint of the signal colour into var(--card). Built with
-// color-mix on theme tokens, so it follows light and dark mode. The section
-// cards and rows inside stay on var(--card) / $paper, so they read as
-// clean surfaces on top of the tint.
+// Side panes: gradient cards
+// The pane itself stays flat var(--card). The cards inside it carry a soft
+// gradient instead: a faint signal-tinted glow from the top-left corner
+// fading into var(--card), ending on a whisper of $paper at the bottom.
+// Built with color-mix on theme tokens, so it follows light and dark mode.
 // ---------------------------------------------------------------------------
 .ev {
-  &__split > &__panel,
-  &__suite > &__panel,
-  &__suite > &__rail {
+  // section cards (Retries and timeout, In this run, Who judges)
+  &__panel &__psec {
     background-color: var(--card);
     background-image:
-      radial-gradient(120% 60% at 100% 0%, color-mix(in srgb, $signal 9%, transparent) 0%, transparent 60%),
-      linear-gradient(180deg, color-mix(in srgb, $signal 5%, var(--card)) 0%, var(--card) 45%, color-mix(in srgb, $paper 60%, var(--card)) 100%);
-    background-repeat: no-repeat;
+      radial-gradient(90% 70% at 0% 0%, color-mix(in srgb, $signal 7%, transparent) 0%, transparent 70%),
+      linear-gradient(160deg, color-mix(in srgb, $signal 4%, var(--card)) 0%, var(--card) 45%, color-mix(in srgb, $paper 70%, var(--card)) 100%);
+    border-color: color-mix(in srgb, $signal 10%, $line);
+  }
+  // the header rule picks up the same tint
+  &__panel &__psec-hdr { border-bottom-color: color-mix(in srgb, $signal 10%, $line-2); }
+
+  // judge cards: a lighter version of the same gradient; the picked card
+  // deepens the tint
+  &__panel &__jcard {
+    background-color: var(--card);
+    background-image: linear-gradient(160deg, color-mix(in srgb, $signal 3%, var(--card)) 0%, var(--card) 55%, color-mix(in srgb, $paper 60%, var(--card)) 100%);
+
+    &:hover { background-color: var(--card); }
+  }
+  &__panel &__jcard--on,
+  &__panel &__jcard--on:hover {
+    background-color: var(--card);
+    background-image: linear-gradient(160deg, color-mix(in srgb, $signal 14%, var(--card)) 0%, color-mix(in srgb, $signal 6%, var(--card)) 60%, color-mix(in srgb, $signal 3%, var(--card)) 100%);
   }
 
-  // the rail's header used to sit on a flat colour; keep it see-through so
-  // the glow runs behind it
-  &__suite > &__rail &__rail-head { background: transparent; }
+  // Task categories / Subgroups rows: a quiet left-to-right sheen; selected
+  // rows get the stronger tint
+  &__rail &__check-row,
+  &__panel &__check-row {
+    background-color: var(--card);
+    background-image: linear-gradient(100deg, color-mix(in srgb, $paper 80%, var(--card)) 0%, var(--card) 100%);
 
-  // cards and rows on the tint: a touch of translucency so the gradient
-  // shows at the edges without hurting legibility
-  &__panel &__psec {
-    background: color-mix(in srgb, var(--card) 92%, transparent);
-    backdrop-filter: blur(2px);
+    &:hover { background-color: var(--card); background-image: linear-gradient(100deg, color-mix(in srgb, $signal 4%, var(--card)) 0%, var(--card) 100%); }
+  }
+  &__rail &__check-row--on,
+  &__panel &__check-row--on,
+  &__rail &__check-row--on:hover,
+  &__panel &__check-row--on:hover {
+    background-color: var(--card);
+    background-image: linear-gradient(100deg, color-mix(in srgb, $signal 12%, var(--card)) 0%, color-mix(in srgb, $signal 4%, var(--card)) 100%);
   }
 }
