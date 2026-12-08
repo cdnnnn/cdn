@@ -5332,16 +5332,6 @@ export default function NewEvaluation() {
 
 
 
-
-
-
-
-
-
-
-
-
-
 @use '../../styles/_variables' as *;
 
 // ===========================================================================
@@ -11377,4 +11367,35 @@ $ev-base-font: 0.8125rem;
   &__panel--retry &__pm-body { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; }
   &__panel--retry &__psec &__pm:last-child &__pm-body { margin-bottom: 0; }
   &__panel--retry &__psec &__pm:last-child:has(&__pm-body) &__pm-head { padding-bottom: 8px; }
+}
+
+// ---------------------------------------------------------------------------
+// Side panes: soft gradient background
+// A faint signal-tinted glow at the top right, then a gentle top-to-bottom
+// fade from a hint of the signal colour into var(--card). Built with
+// color-mix on theme tokens, so it follows light and dark mode. The section
+// cards and rows inside stay on var(--card) / $paper, so they read as
+// clean surfaces on top of the tint.
+// ---------------------------------------------------------------------------
+.ev {
+  &__split > &__panel,
+  &__suite > &__panel,
+  &__suite > &__rail {
+    background-color: var(--card);
+    background-image:
+      radial-gradient(120% 60% at 100% 0%, color-mix(in srgb, $signal 9%, transparent) 0%, transparent 60%),
+      linear-gradient(180deg, color-mix(in srgb, $signal 5%, var(--card)) 0%, var(--card) 45%, color-mix(in srgb, $paper 60%, var(--card)) 100%);
+    background-repeat: no-repeat;
+  }
+
+  // the rail's header used to sit on a flat colour; keep it see-through so
+  // the glow runs behind it
+  &__suite > &__rail &__rail-head { background: transparent; }
+
+  // cards and rows on the tint: a touch of translucency so the gradient
+  // shows at the edges without hurting legibility
+  &__panel &__psec {
+    background: color-mix(in srgb, var(--card) 92%, transparent);
+    backdrop-filter: blur(2px);
+  }
 }
