@@ -2638,7 +2638,7 @@ export default function NewEvaluation() {
 
       {/* Retries and timeout stay pinned at the top of the panel; the list
           of selected models scrolls underneath. */}
-      <aside className={`${styles.ev__panel} ${styles['ev__panel--pinned']}`}>
+      <aside className={`${styles.ev__panel} ${styles['ev__panel--pinned']} ${styles['ev__panel--retry']}`}>
         <div className={styles['ev__panel-fixed']}>
           {panelHead({
             icon: <Timer size={15} />,
@@ -5306,6 +5306,11 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
+
+
+
 
 
 
@@ -11303,4 +11308,73 @@ $ev-base-font: 0.8125rem;
   &__panel &__check { border-color: $line; background: var(--card); }
   &__rail &__check--on,
   &__panel &__check--on { border-color: $signal; background: $signal; }
+}
+
+// ---------------------------------------------------------------------------
+// Retries and timeout panel: compact pass
+// Tighter section cards, a slimmer toggle, short steppers with small
+// labels, and slimmer selected-model rows. Scoped to this panel only, so
+// Who judges keeps its spacing.
+// ---------------------------------------------------------------------------
+.ev {
+  &__split > &__panel--retry &__panel-fixed { gap: 12px; padding: 20px 20px 0; }
+  &__split > &__panel--retry &__panel-scroll { gap: 8px; padding: 12px 20px 28px; }
+  &__panel--retry &__phdr { padding-bottom: 12px; }
+  &__panel--retry &__phdr-icon { width: 28px; height: 28px; border-radius: 8px; }
+  &__panel--retry &__phdr-info h2 { font-size: 1.0769em; }
+
+  // section cards
+  &__panel--retry &__psec {
+    gap: 10px;
+    padding: 12px 14px 14px;
+    border-radius: 12px;
+  }
+  &__panel--retry &__psec-hdr {
+    margin: 0 -14px;
+    padding: 0 14px 10px;
+
+    h3 { font-size: 0.9231em; font-weight: 700; }
+  }
+  &__panel--retry &__psec-hint { padding: 1px 7px; font-size: 0.7308em; }
+
+  // slim toggle
+  &__panel--retry &__segctl--full { padding: 2px; border-radius: 8px; }
+  &__panel--retry &__segbtn { padding: 5px 10px; border-radius: 6px; font-size: 0.9231em; }
+
+  // steppers: small label above a short field
+  &__panel--retry &__stepfields { gap: 8px; }
+  &__panel--retry &__stepfield { gap: 4px; }
+  &__panel--retry &__stepfield-label { font-size: 0.8077em; font-weight: 600; color: $ink-2; }
+  &__panel--retry &__stepper {
+    height: 30px;
+    border-width: 1px;
+    border-radius: 7px;
+
+    button { flex-basis: 26px; }
+    input { font-size: 0.9231em; }
+  }
+
+  // limits hint: one quiet line under a hairline
+  &__panel--retry &__segctl--full ~ &__panel-note {
+    margin: 0;
+    padding-top: 8px;
+    border-top: 1px dashed $line-2;
+    font-size: 0.8077em;
+    line-height: 1.4;
+    color: $ink-3;
+  }
+
+  // selected models
+  &__panel--retry &__pm-head { gap: 8px; padding: 8px 0; }
+  &__panel--retry &__psec &__pm:first-child &__pm-head { padding-top: 0; }
+  &__panel--retry &__psec &__pm:last-child &__pm-head { padding-bottom: 0; }
+  &__panel--retry &__pm-name {
+    font-size: 0.9231em;
+    small { margin-top: 1px; font-size: 0.875em; color: $ink-3; }
+  }
+  &__panel--retry &__pm-dot { width: 7px; height: 7px; }
+  &__panel--retry &__panel-x { width: 22px; height: 22px; }
+  &__panel--retry &__pm-body { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; }
+  &__panel--retry &__psec &__pm:last-child &__pm-body { margin-bottom: 0; }
+  &__panel--retry &__psec &__pm:last-child:has(&__pm-body) &__pm-head { padding-bottom: 8px; }
 }
