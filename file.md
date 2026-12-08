@@ -11149,3 +11149,158 @@ $ev-base-font: 0.8125rem;
     &__split--harness { grid-template-columns: 1fr; }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Side panes on var(--card)
+// (Retries and timeout / Task categories / Subgroups / Who judges.)
+// The pane itself is now the card colour, so the layers inside are carried
+// by hairline borders, a soft shadow and a light tint for the controls,
+// instead of by a grey pane behind white cards. Comes last so it wins over
+// the earlier side-pane passes at equal specificity.
+// ---------------------------------------------------------------------------
+.ev {
+  // pane
+  &__split > &__panel,
+  &__suite > &__panel,
+  &__suite > &__rail {
+    background: var(--card);
+    border-left: 1px solid $line;
+    box-shadow: inset 1px 0 0 rgba($ink, 0.02);
+  }
+  &__split > &__panel &__panel-fixed,
+  &__suite > &__panel &__panel-fixed,
+  &__split > &__panel &__panel-scroll,
+  &__suite > &__panel &__panel-scroll { background: transparent; }
+
+  // pane header: tinted icon tile with a hairline ring
+  &__panel &__phdr {
+    padding-bottom: 16px;
+    border-bottom: 1px solid $line-2;
+  }
+  &__panel &__phdr-icon {
+    border: 1px solid rgba($signal, 0.16);
+    background: $wash;
+  }
+
+  // section cards: same colour as the pane, set apart by a hairline and a
+  // soft lift; the header sits above a thin rule
+  &__panel &__psec {
+    gap: 14px;
+    padding: 16px 18px 18px;
+    border: 1px solid $line;
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: 0 1px 2px rgba($ink, 0.04), 0 6px 16px -12px rgba($ink, 0.18);
+  }
+  &__panel &__psec-hdr {
+    margin: 0 -18px 0;
+    padding: 0 18px 12px;
+    border-bottom: 1px solid $line-2;
+
+    h3 {
+
+      svg { color: $signal; }
+      em { border-color: $line-2; background: $paper; color: $ink-2; }
+    }
+  }
+  &__panel &__psec-hint {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: $paper;
+    color: $ink-3;
+  }
+
+  // controls: a light tint on the white card, white again when active
+  &__panel &__sbar {
+    border-color: $line;
+    background: $paper;
+
+    &:hover { border-color: $ink-3; background: var(--card); }
+    &:focus-within,
+    &--active { border-color: $signal; background: var(--card); }
+  }
+  &__panel &__segctl--full {
+    padding: 3px;
+    border: 1px solid $line;
+    border-radius: 10px;
+    background: $paper;
+  }
+  &__panel &__segbtn { border-radius: 7px; color: $ink-2; }
+  &__panel &__segbtn--on {
+    background: $signal;
+    color: #fff;
+    box-shadow: 0 4px 10px -6px rgba($signal, 0.7);
+  }
+  &__panel &__stepper {
+    border-color: $line;
+    background: $paper;
+
+    button { background: transparent; color: $ink-2; }
+    button:hover:not(:disabled) { background: $wash; color: $signal; }
+    input { background: var(--card); border-left-color: $line; border-right-color: $line; }
+  }
+  &__panel &__pm-body {
+    border-color: $line-2;
+    background: $paper;
+  }
+  &__panel &__panel-chip { border: 1px solid rgba($signal, 0.14); }
+  &__panel &__panel-chip--req { border-color: rgba($danger, 0.16); }
+  &__panel &__panel-chip--ok { border-color: rgba($ok, 0.18); }
+  &__panel &__panel-note { color: $ink-3; }
+
+  // judge cards: light tint until picked, then the signal wash
+  &__panel &__jcard {
+    border: 1px solid $line;
+    border-radius: 12px;
+    background: $paper;
+
+    &:hover { border-color: $ink-3; background: var(--card); box-shadow: 0 4px 12px -8px rgba($ink, 0.25); }
+  }
+  &__panel &__jcard--on {
+    border-color: $signal;
+    background: $wash;
+    box-shadow: inset 3px 0 0 $signal;
+
+    &:hover { border-color: $signal; background: $wash; box-shadow: inset 3px 0 0 $signal; }
+    .ev__jcard-flag { border-color: rgba($signal, 0.18); background: var(--card); color: $signal; }
+  }
+  &__panel &__jcard-flag { border-color: $line-2; background: var(--card); }
+  &__panel &__jcard-stats { border-top: 1px dashed $line; }
+
+  // Task categories / Subgroups rail
+  &__suite > &__rail &__rail-head {
+    padding: 22px 22px 14px;
+    border-bottom: 1px solid $line-2;
+  }
+  &__suite > &__rail &__rail-title svg {
+    box-sizing: content-box;
+    padding: 5px;
+    border: 1px solid rgba($signal, 0.16);
+    border-radius: 8px;
+    background: $wash;
+  }
+  &__suite > &__rail &__rail-sub { color: $ink-3; }
+  &__suite > &__rail &__rail-scroll { gap: 6px; padding: 14px 18px 28px; }
+  &__suite > &__rail &__rail-empty { border-color: $line; background: $paper; }
+
+  &__rail &__check-row,
+  &__panel &__check-row {
+    padding: 10px 12px;
+    border: 1px solid $line-2;
+    border-radius: 10px;
+    background: $paper;
+
+    &:hover { border-color: $line; background: var(--card); box-shadow: 0 2px 8px -6px rgba($ink, 0.3); }
+  }
+  &__rail &__check-row--on,
+  &__panel &__check-row--on {
+    border-color: rgba($signal, 0.45);
+    background: $wash;
+
+    &:hover { border-color: $signal; background: $wash; }
+  }
+  &__rail &__check,
+  &__panel &__check { border-color: $line; background: var(--card); }
+  &__rail &__check--on,
+  &__panel &__check--on { border-color: $signal; background: $signal; }
+}
