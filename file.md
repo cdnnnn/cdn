@@ -1,17 +1,12 @@
-/* Model Eval frontend, round 9: Trial Explorer filter card, the original layout refined (paths relative to frontend\frontend).
+/* Model Eval frontend, round 10: Trial Explorer filter card back to the original design (paths relative to frontend\frontend).
    Copy each file over the one at the same path. No new files, no files deleted this round.
-   Replaces round 8 completely: the round 8 "Find trials" header, joined bar, source pills and .xf-* bar styles are gone.
-   Same form as before round 8 (Model contains · Parameter · Value · Source · Search, one row, same behaviour);
-   only the look is refined. Works in light and dark mode (colours come from the theme tokens). */
+   Supersedes rounds 8 and 9: their filter redesigns and all .xf-* styles are removed. These two files are exactly
+   as they were before round 8 (after round 7). */
 
 /* ===== SUMMARY OF THIS ROUND =====
-   UPDATED
-   src/pages/Explorer/ExplorerPage.tsx   original filter form kept as it was; only adds class names (xf-card, xf-lead,
-                                         xf-mono, xf-go) and a search glyph inside the Model field
-   src/styles/app.css                    round 8 .xf-* styles removed; new small .xf-card block (section 6): thin brand-gradient
-                                         top edge, faint wash, quiet uppercase labels that turn green on focus, 42px inputs
-                                         on a soft fill, mono Value field, dashed look when Value is disabled, Search button
-                                         matched to the input height
+   REVERTED
+   src/pages/Explorer/ExplorerPage.tsx   original filter form (Model contains · Parameter · Value · Source · Search)
+   src/styles/app.css                    round 7 version, with no round 8 / 9 filter styles
 */
 
 
@@ -65,23 +60,20 @@ export default function ExplorerPage() {
 
   return (
     <div>
-      <Card className="xf-card mb-16">
+      <Card className="mb-16">
         <CardBody as="form" onSubmit={(e) => { e.preventDefault(); setQuery(form); }}>
           <Grid gap={14} style={{ alignItems: "end" }}>
-            <Col xs={12} sm={6} md={3} className="xf-lead">
-              <TextField label="Model contains" placeholder="e.g. qwen" value={form.model} onChange={set("model")} />
-              <SearchIcon size={15} className="xf-lead-ico" />
-            </Col>
+            <Col xs={12} sm={6} md={3}><TextField label="Model contains" placeholder="e.g. qwen" value={form.model} onChange={set("model")} /></Col>
             <Col xs={12} sm={6} md={3}>
               <Select label="Parameter" value={form.param} onChange={set("param")}
                 options={PARAMS.map((p) => ({ value: p, label: p || "Any" }))} />
             </Col>
-            <Col xs={12} sm={6} md={2} className="xf-mono"><TextField label="Value" value={form.value} onChange={set("value")} disabled={!form.param} /></Col>
+            <Col xs={12} sm={6} md={2}><TextField label="Value" value={form.value} onChange={set("value")} disabled={!form.param} /></Col>
             <Col xs={12} sm={6} md={2}>
               <Select label="Source" value={form.source} onChange={set("source")}
                 options={["", "cookbook", "agent", "planner", "profile", "user", "reused"].map((s) => ({ value: s, label: s || "Any" }))} />
             </Col>
-            <Col xs={12} md={2} className="xf-go"><Button type="submit" variant="solid" fullWidth startIcon={<SearchIcon size={16} />}>Search</Button></Col>
+            <Col xs={12} md={2}><Button type="submit" variant="solid" fullWidth startIcon={<SearchIcon size={16} />}>Search</Button></Col>
           </Grid>
         </CardBody>
       </Card>
@@ -1024,31 +1016,6 @@ svg.icon { flex: none; display: inline-block; vertical-align: middle; }
   border: 1px solid var(--border); background: var(--surface-2); transition: border-color 0.15s, transform 0.15s var(--ease), box-shadow 0.2s;
 }
 .quick-link:hover { border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
-
-/* Trial Explorer filter card: the same one-row form (Model · Parameter · Value · Source · Search), refined.
-   A thin brand-gradient edge on top, a faint wash, quiet uppercase labels, a search glyph in the Model field, a mono
-   Value field and a Search button that lines up with the inputs. Colours via theme tokens, so light and dark both work. */
-.xf-card { position: relative; overflow: hidden;
-  background: radial-gradient(520px 140px at 100% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%),
-              radial-gradient(420px 120px at 0% 100%, color-mix(in srgb, var(--primary) 5%, transparent), transparent 70%), var(--surface); }
-.xf-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--primary-grad); opacity: 0.85; }
-.xf-card > .card-body { padding: 20px 22px 20px; }
-.xf-card .field { gap: 6px; }
-.xf-card .field-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--text-3);
-  transition: color 0.15s; }
-.xf-card .field:focus-within .field-label { color: var(--primary-ink); }
-.xf-card .input { height: 42px; border-radius: 11px; background-color: var(--surface-2); }
-.xf-card .input:hover { background-color: var(--surface); }
-.xf-card .input:focus { background-color: var(--surface); }
-.xf-card .input:disabled { background-color: var(--surface-3); border-style: dashed; }
-.xf-lead { position: relative; }
-.xf-lead .input { padding-left: 38px; }
-.xf-lead-ico { position: absolute; left: 14px; bottom: 13.5px; color: var(--text-3); pointer-events: none; transition: color 0.15s; }
-.xf-lead:focus-within .xf-lead-ico { color: var(--primary); }
-.xf-mono .input { font-family: var(--mono); font-size: 13px; }
-.xf-go .btn { --h: 42px; height: 42px; border-radius: 11px; font-size: 14px; }
-[data-theme="dark"] .xf-card .input { background-color: var(--bg); }
-[data-theme="dark"] .xf-card .input:focus { background-color: var(--surface-2); }
 
 /* 7. Logo (Model Eval) ------------------------------------------------------ */
 .logo { display: inline-flex; align-items: center; gap: 0.6em; line-height: 1; }
