@@ -1,114 +1,3859 @@
-/* Model Eval frontend: full content of every file added or changed by the redesign (paths relative to frontend\frontend).
-   Copy each file over the one at the same path. Deleted files are listed at the end. */
+/* Model Eval frontend, round 3: full content of every file added or changed to bring in the reference (New-Changes-Model-Eval)
+   features in our own design (paths relative to frontend\frontend). Copy each file over the one at the same path.
+   New files: src/components/common/GpuTiles.tsx, src/components/common/ServerLog.tsx. No files deleted this round. */
+
+/* ===== SUMMARY OF THIS ROUND =====
+   ADDED
+   src/components/common/ServerLog.tsx    LIVE line for a running trial (step strip, "updated 8 s ago", stale warning) and the server log panel
+   src/components/common/GpuTiles.tsx     Dashboard GPU list: what holds each GPU (our job / other program / idle / free), click for details
+
+   UPDATED
+   src/api/jobs.ts                        new fields: live_stage, live_text, live_at, log_tail, accuracy_mode, thinking, validation.env, found_by, agent_source
+   src/api/types.ts                       GpuProc, GpuReading, RunningTrial, Server.running_trials
+   src/utils/format.ts                    pp keeps 2 decimals when needed and never "-0.0"; new ppCheck ("(quick)") and accPct
+   src/components/agent/modelCard.tsx     new testThinking()
+   src/components/common/BestSoFarChart.tsx  x-axis labels fit the room each tick has
+   src/pages/Trials/TrialDetailPage.tsx   refresh every 10 s while running, LIVE line, server log panel, thinking detection, accPct, "Not available" launch text
+   src/pages/Jobs/JobDetailPage.tsx       LIVE line of the running trial, Hold best card wording, ppCheck/accPct
+   src/pages/Jobs/JobsPage.tsx            "none passed" for Hold jobs
+   src/pages/Dashboard/DashboardPage.tsx  GpuTiles replaces the utilization bars, ppCheck, "none passed" in recent results
+   src/pages/Explorer/ExplorerPage.tsx    agent idea source under Source (link, quote on hover), ppCheck
+   src/pages/Jobs/AgentTab.tsx            SGLANG_* env in flags, "(found by…)", "(mentions speed)", new no-card message, ppCheck
+   src/pages/Jobs/AgentHighlights.tsx     ppCheck in the tooltip
+   src/pages/Jobs/AccuracySampling.tsx    advice picked by how the test actually ran (thinking), accPct
+   src/pages/Jobs/BatchUpload.tsx         "Not given" for a missing model path
+   src/pages/Settings/sections.ts         hints on default goal / concurrency / workload
+   src/pages/Settings/ServersPanel.tsx    "Use for model family" caption
+   src/styles/app.css                     styles for the LIVE line, server log, GPU list, Hold value in the jobs list
+*/
 
 
-/* ===== FILE: package.json ===== */
-{
-  "name": "model-eval-frontend",
-  "private": true,
-  "version": "1.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@tanstack/react-query": "5.59.0",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
-    "react-router-dom": "6.26.2",
-    "recharts": "2.13.0"
-  },
-  "devDependencies": {
-    "@types/react": "18.3.11",
-    "@types/react-dom": "18.3.0",
-    "@vitejs/plugin-react": "4.3.2",
-    "typescript": "5.6.2",
-    "vite": "5.4.8"
-  }
+/* ===== FILE: src/api/jobs.ts ===== */
+// Types for jobs, trials, metrics, reports and recipes (match the backend schemas).
+
+export type JobStatus = "queued" | "preparing" | "running" | "done" | "partial" | "failed" | "alerted" | "cancelled";
+export type Verdict = "release" | "conditional" | "hold" | null;
+
+export interface Best {
+  trial_number: number;
+  tps_per_gpu: number | null;
+  ttft_p95_ms: number | null;
+  tpot_p95_ms: number | null;
+  accuracy_delta_pp: number | null;
+  accuracy_mode?: "full" | "quick" | null;
+  config: Record<string, unknown>;
+}
+
+export interface Job {
+  id: number;
+  model_name: string;
+  model_path: string;
+  base_accuracy: number;
+  status: JobStatus;
+  phase: string | null;
+  priority: number;
+  verdict: Verdict;
+  goal: { metric: string; concurrency: number; ttft_p95_ms?: number | null; tpot_p95_ms?: number | null } | null;
+  workload: string | null;
+  image: string | null;
+  server_name: string | null;
+  stop_reason: string | null;
+  failure_kind?: "input" | "system" | null;   // failed jobs: input = what was submitted is wrong (fix and resubmit)
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  best: Best | null;
+  start_tps_per_gpu: number | null;
+  trial_count: number;
+  heartbeat_at: string | null;
+  stale_after_seconds: number;
+  stability_minutes: number;
+  left_seconds?: number | null;        // running: rough time still needed (none until enough jobs finished)
+  starts_in_seconds?: number | null;   // queued: rough wait (0 = next, its server is free)
+}
+
+export interface Trial {
+  id: number;
+  number: number;
+  phase: string;
+  search_group: string | null;
+  source: string;
+  status: string;
+  planner_reason: string | null;
+  failure_reason: string | null;
+  config: Record<string, unknown>;
+  diff_from_previous: Record<string, [unknown, unknown]> | null;
+  accuracy: number | null;
+  accuracy_delta_pp: number | null;
+  accuracy_mode?: "full" | "quick" | null;
+  tps_per_gpu: number | null;
+  ttft_p95_ms: number | null;
+  tpot_p95_ms: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  live_stage?: string | null;   // starting / weights / graphs / ready / error / gsm8k / bench
+  live_text?: string | null;    // what the server is doing now, in plain words
+  live_at?: string | null;      // when that was last read
+}
+
+export interface JobDetail extends Job {
+  user_docker_command: string | null;
+  eval_settings: Record<string, unknown> | null;
+  extra_paths: Record<string, string> | null;
+  pins: { pin?: string | null; exclude?: string | null } | null;
+  history_mode: string | null;
+  hf_model_id: string | null;
+  cancel_requested: boolean;
+  trials: Trial[];
+  profile_name?: string | null;      // model profile used (rules/profiles/)
+  profile_version?: number | null;
+  profile_status?: string | null;    // approved / researched
+  accuracy_by_sampling?: SamplingRun[];   // this model's GSM8K at each sampling setting it was tested with
+}
+
+// Batch submit (YAML file): result of /jobs/batch/check
+export interface BatchIssue { message: string; field: string | null; line: number | null }
+
+export interface BatchRow {
+  index: number;                 // 1-based job number in the file
+  line: number | null;
+  model_name: string | null;
+  model_path: string | null;
+  has_docker_command: boolean;
+  base_accuracy: number | null;
+  errors: BatchIssue[];
+  warnings: string[];
+}
+
+export interface BatchCheck { ok: boolean; file_errors: BatchIssue[]; jobs: BatchRow[] }
+
+export interface Stats { mean?: number; p50?: number; p95?: number; p99?: number }
+
+export interface TrialDetail extends Trial {
+  job_id: number;
+  job_model_name: string;
+  command: string | null;
+  log_path: string | null;
+  log_tail?: string | null;     // last server log lines (live while it runs, kept after)
+  evals: { dataset: string; mode: string; harness: string | null; num_examples: number | null; accuracy: number | null;
+    delta_pp: number | null; invalid_rate: number | null; truncation_rate: number | null; passed: boolean | null;
+    limit_pp?: number | null;                        // allowed drop below the base (older results: not stored)
+    settings?: Record<string, unknown> | null }[];   // sampling / thinking settings the check ran with
+  benches: { concurrency: number; num_gpus: number | null; tps_total: number | null; tps_per_gpu: number | null;
+    ttft_ms: Stats | null; tpot_ms: Stats | null; itl_ms: Stats | null; e2e_ms: Stats | null;
+    accept_length: number | null; mfu: number | null; workload: Record<string, unknown> }[];
+  series: { metric: string; concurrency: number | null; interval_s: number; points: [number, number][] }[];
+  base_accuracy?: number | null;
+  truncation_limit?: number | null;                  // share of cut-off answers that gets flagged
+  stability?: Record<string, unknown> | null;        // the report's stability record (stability trials)
+}
+
+export interface Curves {
+  trials: { trial_id: number; number: number;
+    points: { concurrency: number; tps_per_gpu: number | null; ttft_p95_ms: number | null; tpot_p95_ms: number | null }[] }[];
+}
+
+export interface AgentSource { kind?: string; url?: string; title?: string; error?: string; note?: string }
+
+/** The maker's sampling advice for one mode, read from the model card ("Non-thinking mode for text tasks"). */
+export interface SamplingAdvice {
+  mode: string; temperature?: number; top_p?: number; top_k?: number; min_p?: number;
+  presence_penalty?: number; repetition_penalty?: number;
+}
+
+/** What the model card gave: read / gated / not_found / no_name / error. */
+export interface CardInfo { repo?: string | null; url?: string | null; card_status?: string; sampling?: SamplingAdvice[] }
+
+/** This model's full GSM8K at one sampling setting (first full check of a job). */
+export interface SamplingRun {
+  temperature: number | null; presence_penalty: number | null; top_k: number | null;
+  thinking?: "on" | "off" | null;   // as the test ran (null = not known)
+  accuracy: number; job_id: number; trial_number: number; this_job: boolean;
+}
+
+export interface AgentRun {
+  id: number;
+  model_family: string | null;
+  status: string;
+  sources: (string | AgentSource)[] | null;
+  llm_model: string | null;
+  error: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+  candidates: AgentCandidate[];
+  events: AgentStep[];                // step-by-step log; old runs are rebuilt from `sources` (no times)
+}
+
+export interface AgentCandidate {
+  id: number; flags: Record<string, unknown>; source_url: string | null; sglang_version: string | null;
+  validation: { ok: boolean; reasons: string[]; notes?: string[]; result?: string; raw?: string;
+    reported_result?: string | null; title?: string; gpu?: string | null; why?: string | null;
+    quote?: string | null; cached_from?: number;
+    env?: Record<string, string> } | null;   // SGLANG_* variables the source page sets for this idea
+  tried_trial_id: number | null;
+}
+
+/** A failure in plain words; action = which setting fixes it. */
+export interface AgentError { message: string; hint?: string | null; detail?: string; action?: "github_token" | "github_token_change" | "llm" | null }
+
+export interface AgentStep {
+  t: number | null;                   // seconds since the agent started
+  kind: "model" | "cache" | "search" | "page" | "done" | "failed" | "note";
+  // model
+  architecture?: string; moe?: boolean; size_gb?: number; gpus?: number;
+  gpu?: string; gpu_known?: boolean;  // the GPU searched for (from the server's last Test connection)
+  // cache
+  from_run?: number; from_job?: number | null; days?: number | null; passed?: number;
+  pages?: number; copied?: number;    // pages the reused search read; its suggestions copied to this job
+  card?: CardInfo | null;             // the reused search's model card
+  // model card search step (source "Model card")
+  repo?: string | null; card_status?: string; sampling?: SamplingAdvice[];
+  found_by?: string | null;   // how the card was found without a name given: "matched by config.json" / the folder's README
+  // search
+  source?: string; terms?: string[]; found?: number; query?: string | null;
+  queries?: { query: string; found: number }[]; issue_pages?: number; pr_pages?: number; perf_pages?: number;
+  warning?: AgentError | null;        // e.g. GitHub refused the token, so the search ran without it
+  // page
+  n?: number; total?: number; url?: string; title?: string; updated?: string | null;
+  matched?: string | null; match?: "model" | "family";   // the search term that found the page
+  perf?: boolean;                     // found by the performance-report search
+  issues_ignored?: { error_text: string; why: string }[];  // errors too vague to explain a failure
+  status?: "reading" | "done" | "error"; seconds?: number; tokens?: number | null;
+  candidate_ids?: number[]; issues?: { error_text: string; fix: string }[];
+  // done / note
+  queued?: number; note?: string; text?: string;
+  error?: AgentError;
+}
+
+export interface ValidationReport {
+  id: number;
+  job_id: number;
+  version: number;
+  sections: Record<string, unknown>;
+  final_command: string | null;
+  verdict: Verdict;
+  verdict_reasons: string[] | null;
+  created_at: string | null;
+}
+
+export interface ExplorerRow {
+  trial_id: number;
+  job_id: number;
+  trial_number: number;
+  model_name: string;
+  phase: string;
+  source: string;
+  status: string;
+  config: Record<string, unknown>;
+  tps_per_gpu: number | null;
+  accuracy_delta_pp: number | null;
+  accuracy_mode?: "full" | "quick" | null;
+  finished_at: string | null;
+  agent_source?: { kind: string; title: string | null; url: string | null; quote: string | null } | null;
+}
+
+export interface MetricsSummary {
+  week_start: string;
+  gpu_util_pct: number | null;
+  gpu_util_target: number;
+  mfu_pct: number | null;
+  daily_tokens_m: number | null;
+  models_validated: number;
+  models_conditional: number;
+  models_validated_target: number;
+  job_completion_pct: number | null;
+  job_completion_target: number;
+  input_mistakes?: number;           // failed because what was submitted was wrong — not counted in completion
+}
+
+export interface MetricsTrends {
+  weekly: { week_start: string; label: string; gpu_util_pct: number | null; job_completion_pct: number | null;
+    mfu_pct: number | null; daily_tokens_m: number | null; input_mistakes?: number }[];
+  daily_tokens: { day: string; tokens_m: number | null }[];
+  heatmap: { gpu: number; server?: string | null; label?: string; hours: (number | null)[] }[];
+  validated_this_month: { release: number; conditional: number;
+    models: { job_id: number; model_name: string; verdict: string; finished_at: string | null }[] };
+  targets: { gpu_util_pct: number; job_completion_pct: number; models_validated: number; busy_threshold_pct: number };
+}
+
+export interface Report {
+  id: number;
+  type: "daily" | "weekly";
+  period_start: string;
+  period_end: string;
+  summary: { metrics?: { name: string; value: string | number; target?: string }[]; jobs?: Record<string, unknown>[];
+    notes?: string[] } | null;
+}
+
+export interface Recipe {
+  id: number;
+  model_family: string;
+  source: string;
+  source_ref: string | null;
+  cells: { match: Record<string, string>; verified: boolean }[] | null;
+  docker_images: Record<string, string> | null;
+  status: "active" | "draft" | "rejected";
+  fetched_at: string | null;
 }
 
 
 
-/* ===== FILE: index.html ===== */
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Model Eval</title>
-    <meta name="theme-color" content="#f4f5f9" />
-    <meta name="color-scheme" content="light only" />
-    <meta name="description" content="Model Eval: deploy, evaluate and tune LLM serving." />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+/* ===== FILE: src/api/types.ts ===== */
+export interface User {
+  id: number;
+  username: string;
+  display_name: string | null;
+  role: "admin" | "submitter" | "viewer";
+}
+
+/** A process holding a GPU, traced to its container and start command by the server check. */
+export interface GpuProc {
+  pid: number | null; mem_gb: number | null; container: string | null; image: string | null;
+  model: string | null; port: number | null; ours: boolean;
+}
+
+export interface GpuReading {
+  index: number; name: string; util_pct: number | null; memory_used_gb: number; memory_total_gb?: number;
+  temp_c: number | null;
+  procs?: GpuProc[];               // older checks: not read
+  idle_since?: string | null;      // holds memory but does no work, since then
+}
+
+/** One of our trials whose SGLang server is up now (live from the database). */
+export interface RunningTrial {
+  trial_id: number; trial_number: number; job_id: number; model_name: string; phase: string; gpus: number[];
+  started_at: string | null;
+}
+
+export interface ServerCheck {
+  ok: boolean;
+  checked_at: string;
+  gpu_count: number;
+  gpu_names: string[];
+  gpu_memory_gb: number | null;
+  driver: string | null;
+  cuda: string | null;
+  docker_version: string | null;
+  disk: { total_tb: number; free_tb: number } | null;
+  busy_gpus: number[];
+  gpus: GpuReading[];
+  images: { tag: string; size: string; sglang: boolean }[];
+  errors: string[];
+}
+
+export interface ServerFields {
+  name: string;
+  host: string;
+  ssh_port: number;
+  ssh_user: string;
+  ssh_key_name: string;
+  role: "test" | "production" | "disabled";
+  allowed_gpus: string;
+  port_range: string;
+  metrics_port: number;
+  work_folder: string;
+  grafana_url: string | null;
+  default_image: string | null;
+  image_map: Record<string, string> | null;
+  enabled: boolean;
+}
+
+export interface Server extends ServerFields {
+  id: number;
+  last_check: ServerCheck | null;
+  last_check_at: string | null;
+  running_trials?: RunningTrial[];
+  busy_today?: (number | null)[];   // 24 local hours of today: average GPU busy % (null = no reading)
+}
+
+export interface Task {
+  id: number;
+  type: string;
+  status: "queued" | "running" | "done" | "failed";
+  result: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export type SettingsSection = Record<string, unknown>;
+export type AllSettings = Record<string, SettingsSection>;
 
 
 
-/* ===== FILE: public/favicon.svg ===== */
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <!-- Model Eval mark, "Peak M": same drawing as src/components/layout/Logo.tsx (static here) -->
-  <defs>
-    <linearGradient id="f" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#10B981"/><stop offset="1" stop-color="#0EA5E9"/>
-    </linearGradient>
-    <linearGradient id="s" x1="0" y1="3" x2="0" y2="28" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <rect x="3" y="3" width="42" height="42" rx="13" fill="url(#f)"/>
-  <rect x="3" y="3" width="42" height="42" rx="13" fill="url(#s)"/>
-  <rect x="3.5" y="3.5" width="41" height="41" rx="12.5" fill="none" stroke="#fff" stroke-opacity=".2"/>
-  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M11.5 34V17.5l8 10 8-10V34" stroke-width="3.6"/>
-    <path d="M27.5 17.5l9-6" stroke-width="3" stroke-opacity=".7"/>
-  </g>
-  <circle cx="36.5" cy="11.5" r="3.4" fill="#fff"/>
-</svg>
+/* ===== FILE: src/components/agent/modelCard.tsx ===== */
+// The maker's model card (read by the recipe agent) and the small animated pieces the Agent tab, the Overview
+// and the Trial page share: count-up numbers, bars that grow in once, and the card's sampling advice.
+import { useEffect, useState } from "react";
+import { Link, Tooltip } from "../../ui";
+import { useQuery } from "@tanstack/react-query";
+import { get } from "../../api/client";
+import type { AgentCandidate, AgentRun, CardInfo, SamplingAdvice, Trial } from "../../api/jobs";
+
+const HF = "https://huggingface.co/";
+
+/** The agent runs of a job (same query as the Agent tab, so it is fetched once). */
+export function useAgentRuns(jobId: number | undefined) {
+  return useQuery({
+    queryKey: ["agent", jobId], queryFn: () => get<AgentRun[]>(`/jobs/${jobId}/agent`), enabled: !!jobId,
+    staleTime: 30_000,
+  });
+}
+
+/** The model card the latest agent run read (or reused from an earlier search), or null. */
+export function cardOf(runs: AgentRun[] | undefined): CardInfo | null {
+  for (const run of [...(runs ?? [])].reverse()) {
+    for (const e of run.events) {
+      if (e.kind === "search" && e.source === "Model card") return { repo: e.repo, url: e.url, card_status: e.card_status, sampling: e.sampling ?? [] };
+      if (e.kind === "cache" && e.card) return e.card;
+    }
+  }
+  return null;
+}
+
+export const fromCard = (c: AgentCandidate) => (c.source_url ?? "").startsWith(HF);
+
+/** An agent idea is kept when its settings are in the final (best) config: its own trial won, or a later trial
+ *  that won was built on top of it (e.g. MTP tried in trial 4, the job picked trial 13 which still has MTP). */
+export function isKept(c: AgentCandidate, trial: Trial | undefined, best: { trial_number: number; config: Record<string, unknown> } | null | undefined): boolean {
+  if (!trial || !best || trial.status !== "pass") return false;
+  if (trial.number === best.trial_number) return true;
+  const flags = Object.entries(c.flags ?? {});
+  return c.validation?.ok === true && flags.length > 0
+    && flags.every(([k, v]) => best.config[k] !== undefined && String(best.config[k]) === String(v));
+}
+
+/** Whether a test ran with thinking, from what was sent (same rule as the backend's thinking_of): the form's
+ *  switch, the template's enable_thinking / thinking_mode, or a reasoning effort (only a thinking run sends one).
+ *  null when nothing says. */
+export function testThinking(settings: Record<string, unknown> | null | undefined): "on" | "off" | null {
+  const st = settings ?? {};
+  const ctk = (st.chat_template_kwargs ?? {}) as Record<string, unknown>;
+  const effort = st.reasoning_effort ?? ctk.reasoning_effort;
+  if (st.thinking === "off" || ctk.enable_thinking === false || ctk.thinking_mode === "chat" || (typeof effort === "string" && effort.toLowerCase() === "none")) return "off";
+  if (st.thinking === "on" || ctk.enable_thinking === true || (effort !== undefined && effort !== null && effort !== "")) return "on";
+  return null;
+}
+
+/** The card's advice that matches how the test ran: the text mode for thinking on / off, else the first one. */
+export function pickAdvice(sampling: SamplingAdvice[] | undefined, thinking: string | null): SamplingAdvice | null {
+  const list = sampling ?? [];
+  if (!list.length) return null;
+  const text = (m: string) => /text|general|chat/i.test(m) || !/vl|vision|video|coding|webdev/i.test(m);
+  const nonThinking = (m: string) => /non[- ]?thinking|instruct/i.test(m);
+  const want = list.find((a) => text(a.mode) && (thinking === "on" ? /thinking/i.test(a.mode) && !nonThinking(a.mode) : nonThinking(a.mode)));
+  return want ?? list[0];
+}
+
+export const ADVICE_KEYS: [keyof SamplingAdvice, string][] = [["temperature", "temperature"], ["top_p", "top_p"],
+  ["top_k", "top_k"], ["min_p", "min_p"], ["presence_penalty", "presence penalty"], ["repetition_penalty", "repetition penalty"]];
+
+/** Settings where the test differs from the card's advice: [label, card value, test value]. */
+export function adviceDiff(advice: SamplingAdvice | null, used: Record<string, unknown> | null | undefined): [string, number, unknown][] {
+  if (!advice) return [];
+  return ADVICE_KEYS.flatMap(([k, label]) => {
+    const card = advice[k];
+    if (typeof card !== "number") return [];
+    const mine = used?.[k as string];
+    return mine === undefined || mine === null || Number(mine) !== card ? [[label, card, mine ?? "server default"]] : [];
+  });
+}
+
+/** A number that counts up once when it first appears. */
+export function useCountUp(target: number, ms = 1100): number {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / ms);
+      setV(target * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return v;
+}
+
+/** A horizontal bar that grows to `pct` once, with an explaining tooltip. */
+export function GrowBar({ pct, color, tip, height = 14, marker }: { pct: number; color: string; tip: React.ReactNode; height?: number; marker?: number | null }) {
+  const [w, setW] = useState(0);
+  useEffect(() => { const id = setTimeout(() => setW(Math.max(0, Math.min(100, pct))), 80); return () => clearTimeout(id); }, [pct]);
+  return (
+    <Tooltip title={tip} block>
+      <div className="growbar" style={{ height }}>
+        <div className="growbar-fill" style={{ width: `${w}%`, background: color }} />
+        {marker !== undefined && marker !== null && (
+          <div className="growbar-marker" style={{ left: `${Math.max(0, Math.min(100, marker))}%` }} />
+        )}
+      </div>
+    </Tooltip>
+  );
+}
+
+/** The card's sampling advice next to what the test used: reference only, differences in amber. */
+export function AdviceLine({ advice, used, url }: { advice: SamplingAdvice; used: Record<string, unknown> | null | undefined; url?: string | null }) {
+  const diff = new Set(adviceDiff(advice, used).map(([label]) => label));
+  return (
+    <p className="text-sm muted mt-4">
+      Model card ({advice.mode}):{" "}
+      {ADVICE_KEYS.filter(([k]) => typeof advice[k] === "number").map(([k, label], i) => (
+        <span key={k} className={diff.has(label) ? "c-warning fw-600" : undefined}>
+          {i ? " · " : ""}{label} {String(advice[k])}
+        </span>
+      ))}
+      {" "}— reference only, never applied.{url && <> <Link href={url}>Open card ↗</Link></>}
+    </p>
+  );
+}
 
 
 
-/* ===== FILE: src/main.tsx ===== */
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import App from "./App";
-import "@fontsource-variable/jetbrains-mono";
-import "./styles/app.css";
-import "./styles/rich.css";
+/* ===== FILE: src/components/common/BestSoFarChart.tsx ===== */
+// Best-so-far curve (agreed design): each dot is one speed trial, labelled with what it tried; re-tests of the top
+// configs are grey diamonds; the orange stepped line is the record. One plain sentence says what happened.
+import { CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { Trial } from "../../api/jobs";
+import { C, ChartLegend, TipBox, pctChange, signed, useAxis, useFirstAnimation, type LegendItem } from "./chartKit";
+import { num } from "../../utils/format";
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
-});
+type Kind = "search" | "retest" | "failed";
+export interface Point {
+  n: number; label: string; full: string; value: number; kind: Kind;
+  record: number; recordSet: boolean; recordTrial: number; prevRecord: number | null; of: number | null; gsm8k: number | null;
+}
 
-// The look is CSS variables (src/styles/app.css, light mode only), so no theme provider is needed.
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </QueryClientProvider>
-  </StrictMode>,
-);
+const METRIC = {
+  tps_per_gpu: { unit: "tok/s per GPU", higher: true, get: (t: Trial) => t.tps_per_gpu },
+  ttft: { unit: "ms TTFT p95", higher: false, get: (t: Trial) => t.ttft_p95_ms },
+  tpot: { unit: "ms TPOT p95", higher: false, get: (t: Trial) => t.tpot_p95_ms },
+} as const;
+type MetricKey = keyof typeof METRIC;
+
+/** What a trial tried, in a few words (the full reason is in the tooltip). */
+export function shortLabel(t: Trial): string {
+  if (t.phase === "retest") {
+    const m = /trial (\d+)/.exec(t.planner_reason ?? "");
+    return m ? `re-test #${m[1]}` : "re-test";
+  }
+  if (t.search_group === "start") return "start";
+  const r = (t.planner_reason ?? "").replace(/\s*\([^)]*\)/g, "").replace(/\s+—.*$/, "").trim();
+  if (/^recipe agent/i.test(r)) return "agent idea";
+  return r || (t.search_group ?? `trial ${t.number}`);
+}
+
+export function retestOf(t: Trial): number | null {
+  const m = t.phase === "retest" ? /trial (\d+)/.exec(t.planner_reason ?? "") : null;
+  return m ? Number(m[1]) : null;
+}
+
+export function bestSoFarPoints(trials: Trial[], metric: string): Point[] {
+  const M = METRIC[(metric in METRIC ? metric : "tps_per_gpu") as MetricKey];
+  const better = (a: number, b: number) => (M.higher ? a > b : a < b);
+  let record: number | null = null, recordTrial = 0;
+  const out: Point[] = [];
+  for (const t of trials) {
+    if (t.phase !== "B" && t.phase !== "retest") continue;
+    const v = M.get(t);
+    if (v === null || v === undefined) continue;
+    const kind: Kind = t.phase === "retest" ? "retest" : t.status === "fail" ? "failed" : "search";
+    const prev = record;
+    let set = false;
+    if (kind === "search" && (record === null || better(v, record))) {
+      record = v; recordTrial = t.number; set = true;
+    }
+    out.push({ n: t.number, label: shortLabel(t), full: t.planner_reason ?? "", value: v, kind,
+               record: record ?? v, recordSet: set, recordTrial, prevRecord: prev, of: retestOf(t),
+               gsm8k: t.accuracy_delta_pp });
+  }
+  return out;
+}
+
+/** One plain sentence: did anything beat the start, how many ideas were tried, did the re-tests agree. */
+export function summary(points: Point[], metric: string, chosen?: number | null): string {
+  const M = METRIC[(metric in METRIC ? metric : "tps_per_gpu") as MetricKey];
+  const search = points.filter((p) => p.kind !== "retest");
+  if (!search.length) return "";
+  const start = search[0];
+  const ideas = search.length - 1;
+  const best = search.filter((p) => p.recordSet).slice(-1)[0] ?? start;
+  const word = M.higher ? "fastest" : "best";
+  let s = best.n === start.n
+    ? `The start config stayed the ${word}: ${ideas} idea${ideas === 1 ? "" : "s"} tried, none ${M.higher ? "faster" : "better"}.`
+    : `Best: trial ${best.n} (${best.label}) at ${num(best.value)} — ${signed(pctChange(best.value, start.value), 0)}% vs the start, `
+      + `after ${ideas} idea${ideas === 1 ? "" : "s"}; ${search.filter((p) => p.recordSet).length - 1} set a new record.`;
+  const pick = chosen !== undefined && chosen !== null ? points.find((p) => p.n === chosen && p.kind !== "retest") : undefined;
+  if (pick && pick.n !== best.n) {
+    // the final pick averages each top config over its two launches (search run + re-test)
+    const twoRuns = (n: number) => {
+      const first = points.find((p) => p.n === n && p.kind !== "retest");
+      const again = points.find((p) => p.kind === "retest" && p.of === n);
+      return first && again ? (first.value + again.value) / 2 : null;
+    };
+    const a = twoRuns(pick.n), r = twoRuns(best.n);
+    const why = a !== null && r !== null
+      ? (M.higher ? a >= r : a <= r)
+        ? `it was ${M.higher ? "faster" : "better"} on average over its two launches (${num(a)} vs ${num(r)})`
+        : `averaged over two launches it was within ${Math.abs(pctChange(a, r)).toFixed(1)}% of trial ${best.n} and is the simpler config`
+      : "see the report checklist for why";
+    s += ` The job picked trial ${pick.n} (${pick.label}) as the final config: ${why}.`;
+  }
+  const re = points.filter((p) => p.kind === "retest" && p.of !== null);
+  const diffs = re.map((p) => {
+    const orig = points.find((q) => q.n === p.of);
+    return orig ? Math.abs(pctChange(p.value, orig.value)) : null;
+  }).filter((x): x is number => x !== null);
+  if (diffs.length)
+    s += ` Re-tests matched their first run within ${Math.max(...diffs).toFixed(1)}%.`;
+  return s;
+}
+
+function Dot(props: { cx?: number; cy?: number; payload?: Point; r?: number; surface: string; chosen?: number | null }) {
+  const { cx, cy, payload: p, surface, chosen } = props;
+  if (cx === undefined || cy === undefined || !p) return <g />;
+  if (chosen === p.n && p.kind !== "retest")
+    return (
+      <g>
+        <circle cx={cx} cy={cy} r={10} fill="none" stroke={C.orange} strokeWidth={2} />
+        <circle cx={cx} cy={cy} r={5} fill={C.blue} stroke={surface} strokeWidth={2} />
+      </g>
+    );
+  if (p.kind === "retest")
+    return <rect x={cx - 5} y={cy - 5} width={10} height={10} fill={C.grey} stroke={surface} strokeWidth={1.5}
+                 transform={`rotate(45 ${cx} ${cy})`} />;
+  if (p.kind === "failed")
+    return <circle cx={cx} cy={cy} r={5} fill={surface} stroke={C.red} strokeWidth={2} />;
+  return <circle cx={cx} cy={cy} r={p.recordSet ? 6 : 5} fill={C.blue} stroke={surface} strokeWidth={2} />;
+}
+
+function Tick({ x, y, payload, points, maxChars: cap, ink, muted, width, visibleTicksCount }: {
+  x?: number; y?: number; payload?: { value: number }; points: Point[]; maxChars: number; ink: string; muted: string;
+  width?: number; visibleTicksCount?: number;
+}) {
+  const p = points.find((q) => q.n === payload?.value);
+  if (x === undefined || y === undefined || !p) return <g />;
+  // fit the label to the room each tick really has (about 6 px a character), not a guess from the point count
+  const room = width && visibleTicksCount ? Math.floor(width / visibleTicksCount / 6.2) : cap;
+  const maxChars = cap === 0 ? 0 : Math.min(22, room);
+  const lab = p.label.length > maxChars ? `${p.label.slice(0, Math.max(1, maxChars - 1))}…` : p.label;
+  return (
+    <g transform={`translate(${x},${y + 4})`}>
+      <text textAnchor="middle" fontSize={11} fill={ink} dy={8}>#{p.n}</text>
+      {maxChars > 2 && <text textAnchor="middle" fontSize={10.5} fill={muted} dy={22}>{lab}</text>}
+    </g>
+  );
+}
+
+export default function BestSoFarChart({ trials, metric = "tps_per_gpu", height = 300, compact = false, chosen = null }: {
+  trials: Trial[]; metric?: string; height?: number; compact?: boolean;
+  chosen?: number | null;              // the trial the job picked as its final config (ringed)
+}) {
+  const ax = useAxis();
+  const animate = useFirstAnimation();
+  const M = METRIC[(metric in METRIC ? metric : "tps_per_gpu") as MetricKey];
+  const points = bestSoFarPoints(trials, metric);
+  if (!points.length) return null;
+  const vals = points.flatMap((p) => [p.value, p.record]);
+  const lo = Math.min(...vals), hi = Math.max(...vals), pad = Math.max((hi - lo) * 0.12, hi * 0.02);
+  const domain = [Math.max(0, Math.floor((lo - pad) / 10) * 10), Math.ceil((hi + pad) / 10) * 10];
+  const maxChars = compact ? 0 : 16;   // the tick narrows it to the room it has
+  const legend: LegendItem[] = [
+    { label: "Best so far (the record)", color: C.orange, shape: "line" },
+    { label: "Speed trial", color: C.blue, shape: "dot" },
+  ];
+  if (chosen !== null && points.some((p) => p.n === chosen)) legend.push({ label: "Chosen config", color: C.orange, shape: "ring" });
+  if (points.some((p) => p.kind === "retest")) legend.push({ label: "Re-test of a top config", color: C.grey, shape: "diamond" });
+  if (points.some((p) => p.kind === "failed")) legend.push({ label: "Failed its GSM8K check", color: C.red, shape: "dot" });
+
+  return (
+    <div>
+      {!compact && <ChartLegend items={legend} />}
+      <ResponsiveContainer width="100%" height={height}>
+        <LineChart data={points} margin={{ top: compact ? 8 : 22, right: 16, bottom: compact ? 0 : 18, left: 4 }}>
+          <CartesianGrid {...ax.grid} />
+          <XAxis dataKey="n" type="category" interval={0} axisLine={false} tickLine={false} height={compact ? 24 : 40}
+                 tick={(p: object) => <Tick {...p} points={points} maxChars={maxChars} ink={ax.c.ink} muted={ax.c.muted} />} />
+          <YAxis domain={domain} tick={ax.tick} axisLine={false} tickLine={false} width={56}
+                 tickFormatter={(v: number) => num(v)} />
+          <Tooltip cursor={{ stroke: ax.c.grid }} content={({ active, payload }) => {
+            const p = active && payload?.length ? (payload[0].payload as Point) : null;
+            if (!p) return null;
+            const lines: string[] = [`${num(p.value)} ${M.unit}`];
+            if (p.kind === "retest" && p.of !== null) {
+              const orig = points.find((q) => q.n === p.of);
+              if (orig) lines.push(`Second launch of #${p.of}: ${signed(pctChange(p.value, orig.value))}% vs its first run`);
+            } else if (p.kind === "failed") {
+              lines.push("Failed its GSM8K check — not counted for the record");
+            } else if (p.prevRecord === null) {
+              lines.push("Starting point — sets the first record");
+            } else if (p.recordSet) {
+              lines.push(`New record: ${signed(pctChange(p.value, p.prevRecord))}% vs the old one`);
+            } else {
+              const d = pctChange(p.value, p.record);
+              lines.push(`${(M.higher ? d < 0 : d > 0) ? "Worse" : "Not better"}: ${signed(d)}% vs the record (#${p.recordTrial})`);
+            }
+            if (chosen === p.n && p.kind !== "retest") lines.push("The job's chosen config");
+            if (p.gsm8k !== null && p.kind !== "retest") lines.push(`GSM8K ${signed(p.gsm8k)}%p vs base`);
+            return <TipBox title={`#${p.n} · ${p.full || p.label}`} lines={lines} />;
+          }} />
+          <Line type="stepAfter" dataKey="record" stroke={C.orange} strokeWidth={2} dot={false} activeDot={false}
+                isAnimationActive={animate} animationDuration={700} />
+          <Line dataKey="value" stroke="none" isAnimationActive={animate} animationDuration={700}
+                dot={(p: object) => {
+                  const { key, ...rest } = p as { key?: string | number };   // React wants the key passed directly
+                  return <Dot key={key} {...rest} surface={ax.c.surface} chosen={chosen} />;
+                }}
+                activeDot={{ r: 7, fill: C.blue, stroke: ax.c.surface, strokeWidth: 2 }}>
+            {!compact && points.length <= 14 && (
+              <LabelList dataKey="value" position="top" offset={10} fontSize={11} fill={ax.c.ink}
+                         formatter={(v: number) => num(v)} />
+            )}
+          </Line>
+        </LineChart>
+      </ResponsiveContainer>
+      {!compact && <p className="text-sm mt-8">{summary(points, metric, chosen)}</p>}
+    </div>
+  );
+}
 
 
 
-/* ===== FILE: src/theme/theme.ts ===== */
-// Model Eval theme. The look lives in src/styles/app.css as CSS variables; the app is light mode only.
-// This file keeps the brand colour for code that draws it directly (charts).
-// Emerald mist: #10B981 → #0EA5E9. Charts draw the main series in the emerald end.
-export const BRAND_COLOR = "#10b981";
-/** @deprecated kept for older imports; same as BRAND_COLOR */
-export const BRAND_BLUE = BRAND_COLOR;
+/* ===== FILE: src/components/common/GpuTiles.tsx ===== */
+// The GPUs of a server, in words: what holds each one. "ours" comes live from the database; the rest from the
+// server's last automatic check (processes traced to their container and start command).
+import { useState } from "react";
+import { Link, cx } from "../../ui";
+import type { GpuReading, RunningTrial, Server } from "../../api/types";
+import { phaseLabel } from "../../utils/format";
+
+export type GpuState = "ours" | "other" | "idle" | "free";
+const IDLE_AFTER_MIN = 5;          // a GPU holding a model with no work for this long counts as idle
+const HOLD_GB = 1;                 // less memory than this in use: free
+
+export interface GpuView {
+  g: GpuReading;
+  state: GpuState;
+  forJobs: boolean;
+  title: string;                   // model (or what we know)
+  sub: string;                     // job · trial, container · port, idle for …
+  trial?: RunningTrial;
+  totalGb: number | null;
+}
+
+const minutesSince = (iso: string | null | undefined, now: number) =>
+  iso ? Math.max(0, (now - Date.parse(iso)) / 60000) : 0;
+export const ago = (min: number) =>
+  min < 1 ? "just now" : min < 60 ? `${Math.round(min)} min` : `${Math.floor(min / 60)} h${min % 60 >= 1 && min < 600 ? ` ${Math.round(min % 60)} min` : ""}`;
+
+/** One GPU in words and a state. Pure, so the rules can be tested apart from the drawing. */
+export function viewOf(g: GpuReading, trials: RunningTrial[], allowed: Set<number> | null, fallbackTotal: number | null,
+                       now: number): GpuView {
+  const forJobs = allowed?.has(g.index) ?? true;
+  const totalGb = g.memory_total_gb ?? fallbackTotal;
+  const base = { g, forJobs, totalGb };
+  const trial = trials.find((t) => t.gpus.includes(g.index));
+  if (trial) {
+    return { ...base, state: "ours", trial, title: trial.model_name, sub: `our job #${trial.job_id}` };
+  }
+  const procs = g.procs ?? [];
+  const named = procs.find((p) => p.model) ?? procs.find((p) => p.container) ?? procs[0];
+  if (procs.some((p) => p.ours)) {      // our container, but its trial is not running (a leftover being cleaned up)
+    return { ...base, state: "ours", title: named?.model ?? "Our test server", sub: "our test, finishing" };
+  }
+  if (procs.length === 0 && (g.memory_used_gb ?? 0) < HOLD_GB) {
+    return { ...base, state: "free", title: "Free", sub: "" };
+  }
+  const idleMin = minutesSince(g.idle_since, now);
+  const title = named?.model ?? named?.container ?? "Unnamed program";
+  const where = named?.container ? `${named.container}${named.port ? ` :${named.port}` : ""}` : named?.port ? `port ${named.port}` : "";
+  if (g.idle_since && idleMin >= IDLE_AFTER_MIN) {
+    return { ...base, state: "idle", title, sub: `idle ${ago(idleMin)}` };
+  }
+  return { ...base, state: "other", title, sub: where };
+}
+
+/** "0-3,6" → {0,1,2,3,6}; null when every GPU may be used (or the text cannot be read). */
+export function allowedSet(text: string | undefined): Set<number> | null {
+  const out = new Set<number>();
+  for (const part of (text ?? "").replace(/\s/g, "").split(",")) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) { if (part) return null; continue; }
+    for (let i = Number(m[1]); i <= Number(m[2] ?? m[1]); i++) out.add(i);
+  }
+  return out.size ? out : null;
+}
+
+/** One line of the list: a model (or program) and the GPUs it holds. */
+export interface GpuGroup { key: string; state: GpuState; title: string; sub: string; trial?: RunningTrial; views: GpuView[] }
+
+/** GPUs running the same thing become one line, in GPU order. Free GPUs are left out (they go in the footer). */
+export function groupViews(views: GpuView[]): GpuGroup[] {
+  const groups: GpuGroup[] = [];
+  for (const v of views) {
+    if (v.state === "free") continue;
+    const key = v.trial ? `trial:${v.trial.trial_id}` : `${v.state}:${v.title}:${v.sub}`;
+    const hit = groups.find((x) => x.key === key);
+    if (hit) hit.views.push(v);
+    else groups.push({ key, state: v.state, title: v.title, sub: v.sub, trial: v.trial, views: [v] });
+  }
+  return groups;
+}
+
+const list = (ns: number[]) => ns.join(", ");
+
+export default function GpuTiles({ server, now = Date.now() }: { server: Server; now?: number }) {
+  const c = server.last_check!;
+  const [sel, setSel] = useState<string | null>(null);
+  const allowed = allowedSet(server.allowed_gpus);
+  const views = c.gpus.map((g) => viewOf(g, server.running_trials ?? [], allowed, c.gpu_memory_gb, now));
+  const groups = groupViews(views);
+  const all = views.map((v) => v.g.index);
+  const free = views.filter((v) => v.state === "free" && v.forJobs).map((v) => v.g.index);
+  const locked = views.filter((v) => !v.forJobs).map((v) => v.g.index);
+  const footer = [
+    free.length && (free.length === views.length ? `All ${views.length} GPUs free` : `GPU ${list(free)} free`),
+    locked.length && `GPU ${list(locked)} not for jobs`,
+  ].filter(Boolean).join(" · ");
+
+  return (
+    <div className="gpu-list">
+      {groups.map((gr) => {
+        const mine = new Set(gr.views.map((v) => v.g.index));
+        const open = sel === gr.key;
+        return (
+          <div key={gr.key} className="gpu-row">
+            <button type="button" className="gpu-row-btn" onClick={() => setSel(open ? null : gr.key)}
+              aria-expanded={open} aria-label={`${gr.title} on GPU ${list([...mine])}`}>
+              <span className="gpu-squares" aria-hidden>
+                {all.map((i) => <span key={i} className={cx("gpu-sq", mine.has(i) && gr.state)} />)}
+              </span>
+              <span className="grow minw0" style={{ overflowWrap: "anywhere" }}>
+                <span className="text-sm fw-700" style={{ display: "block", lineHeight: 1.35 }}>{gr.title}</span>
+                {gr.sub && <span className={cx("text-xs gpu-sub", gr.state)} style={{ display: "block" }}>{gr.sub}</span>}
+              </span>
+              <span className="text-xs muted nowrap">GPU {list([...mine])}</span>
+            </button>
+            {open && <GroupDetail gr={gr} />}
+          </div>
+        );
+      })}
+      {footer && <div className={cx("text-xs muted gpu-foot", groups.length > 0 && "has-rule")}>{footer}</div>}
+    </div>
+  );
+}
+
+function GroupDetail({ gr }: { gr: GpuGroup }) {
+  const seen = new Set<string>();
+  const procs = gr.views.flatMap((v) => v.g.procs ?? []).filter((p) => {
+    const k = `${p.pid}:${p.container}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  return (
+    <div className="gpu-detail">
+      {gr.trial && (
+        <p className="text-sm muted">
+          Job #{gr.trial.job_id}, trial {gr.trial.trial_number} ({phaseLabel(gr.trial.phase)}) ·{" "}
+          <Link to={`/trials/${gr.trial.trial_id}`}>Open trial</Link>
+        </p>
+      )}
+      {!gr.trial && procs.map((p, i) => (
+        <p key={i} className="text-sm muted">
+          {p.container ? `Container ${p.container}` : "Process outside Docker"}{p.port ? ` · port ${p.port}` : ""}
+          {p.pid ? ` · process ${p.pid}` : ""}{p.image ? ` · ${p.image}` : ""}
+        </p>
+      ))}
+      {!gr.trial && procs.length === 0 && (
+        <p className="text-sm muted">Memory is in use by a process we cannot see (another user's, or outside Docker without access).</p>
+      )}
+      {gr.views.map((v) => (
+        <div key={v.g.index} className="text-xs faint num">
+          GPU {v.g.index} · {v.g.util_pct != null ? `${v.g.util_pct}% busy` : "busy % not read"} ·{" "}
+          {v.totalGb ? `${Math.round(v.g.memory_used_gb ?? 0)} of ${Math.round(v.totalGb)} GB` : `${Math.round(v.g.memory_used_gb ?? 0)} GB used`}
+          {v.g.temp_c != null ? ` · ${v.g.temp_c} °C` : ""}{v.forJobs ? "" : " · not for jobs"}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+
+
+/* ===== FILE: src/components/common/ServerLog.tsx ===== */
+// Live progress of a trial's server: one plain sentence ("Preparing CUDA graphs (12 of 52)") and the last lines
+// of its log. Before this the page said only "running": a 20-minute start looked the same as a hang.
+import { useEffect, useRef, useState } from "react";
+import { Badge, Button, Card, CardBody, CardHeader, cx } from "../../ui";
+import { CheckIcon, CopyIcon } from "../../ui/icons";
+import type { Trial } from "../../api/jobs";
+
+const STALE_S = 60;   // the worker reads the log every 10 s; much older means no news
+
+function ago(iso: string | null | undefined, now: number): number | null {
+  return iso ? Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000)) : null;
+}
+
+function agoText(s: number): string {
+  return s < 90 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
+}
+
+function useNow(everyMs = 5000): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(id);
+  }, [everyMs]);
+  return now;
+}
+
+// The steps a trial goes through, in order. "ready" sits between CUDA graphs and GSM8K.
+const STEPS: [string, string[]][] = [
+  ["Start", ["starting"]], ["Weights", ["weights"]], ["CUDA graphs", ["graphs"]],
+  ["GSM8K", ["ready", "gsm8k"]], ["Speed test", ["bench"]],
+];
+
+/** Start · Weights · CUDA graphs · GSM8K · Speed test, with the current step marked. Not shown on an error. */
+function StageStrip({ stage }: { stage: string | null | undefined }) {
+  const at = STEPS.findIndex(([, keys]) => keys.includes(stage ?? ""));
+  if (at < 0) return null;
+  return (
+    <div className="live-steps">
+      {STEPS.map(([label], i) => (
+        <span key={label} className={cx("live-step", i === at && "is-now", i < at && "is-done")}>{label}</span>
+      ))}
+    </div>
+  );
+}
+
+/** "Trial 3: Preparing CUDA graphs (12 of 52) · updated 8 s ago" for a running trial. */
+export function LiveLine({ trial, showTrial = false, className }: { trial: Trial; showTrial?: boolean; className?: string }) {
+  const now = useNow();
+  if (trial.status !== "running" || !trial.live_text) return null;
+  const s = ago(trial.live_at, now);
+  const stale = s !== null && s > STALE_S;
+  const error = trial.live_stage === "error";
+  return (
+    <div className={cx("live-line", className)}>
+      <div className="row wrap" style={{ gap: 8, rowGap: 4, alignItems: "center" }}>
+        <Badge tone={error ? "error" : "success"} size="sm" variant="solid">LIVE</Badge>
+        <span className="text-sm fw-600">{showTrial ? `Trial ${trial.number}: ` : ""}{trial.live_text}</span>
+        {s !== null && (
+          <span className={cx("text-xs", stale ? "c-warning" : "muted")}>
+            {stale ? `no news for ${agoText(s)}` : `updated ${agoText(s)}`}
+          </span>
+        )}
+      </div>
+      {!error && <StageStrip stage={trial.live_stage} />}
+      {!error && <div className="live-bar" aria-hidden><span /></div>}
+    </div>
+  );
+}
+
+const ERROR = /Traceback|Error\b|Error:|OutOfMemory|out of memory|FAILED|\bfatal\b/i;
+const WARN = /\bWARNING\b|\bWarning\b/;
+
+/** The last server log lines: errors red, warnings amber; follows the end unless you scroll up. */
+export function ServerLog({ text, logPath, live, className }: {
+  text: string | null | undefined; logPath: string | null; live: boolean; className?: string;
+}) {
+  const box = useRef<HTMLPreElement>(null);
+  const [follow, setFollow] = useState(true);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [text, follow]);
+  if (!text) return null;
+  const lines = text.split("\n");
+  return (
+    <Card className={className}><CardBody>
+      <CardHeader title={<span className="row" style={{ gap: 8, alignItems: "center" }}>Server log{live && <Badge tone="success" size="sm" variant="solid">LIVE</Badge>}</span>}
+        right={<div className="row" style={{ gap: 6 }}>
+          {!follow && <Button size="sm" onClick={() => setFollow(true)}>↓ Jump to latest</Button>}
+          <Button size="sm" variant="outline" startIcon={copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} onClick={() => {
+            navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+          }}>{copied ? "Copied" : "Copy"}</Button>
+        </div>} />
+      <pre ref={box} className="codebox dark server-log"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
+        }}>
+        {lines.map((ln, i) => (
+          <span key={i} className={ERROR.test(ln) ? "log-err" : WARN.test(ln) ? "log-warn" : undefined}>{ln}</span>
+        ))}
+      </pre>
+      <p className="text-xs muted mt-8">
+        Last {lines.length} lines{live ? ", refreshed while the trial runs" : ""}
+        {logPath ? <>. Full log on the GPU server: <span className="mono">{logPath}</span></> : ""}
+      </p>
+    </CardBody></Card>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Dashboard/DashboardPage.tsx ===== */
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Badge, Button, Card, CardBody, CardHeader, Col, Empty, Grid, Link, Row, Stack, Table } from "../../ui";
+import { AddCircleIcon, ArrowRightIcon, BoltIcon, CheckCircleIcon, ClockIcon, ExternalIcon, GaugeIcon, ListIcon, PlayCircleIcon, ServerIcon, TrophyIcon, VerifiedIcon } from "../../ui/icons";
+import { useMe } from "../../hooks/useAuth";
+import { get } from "../../api/client";
+import type { Job, JobDetail, MetricsSummary } from "../../api/jobs";
+import type { Server, SettingsSection } from "../../api/types";
+import { StatusChip, VerdictChip } from "../../components/common/Chips";
+import JobStepper from "../../components/common/JobStepper";
+import StaleJobWarning from "../../components/common/StaleJobWarning";
+import BestSoFarChart, { bestSoFarPoints } from "../../components/common/BestSoFarChart";
+import { StatRow, StatTile, type Tone } from "../../components/common/chartKit";
+import { duration, num, ppCheck, serverLabel } from "../../utils/format";
+import GpuTiles from "../../components/common/GpuTiles";
+
+const tone = (v: number | null | undefined, target: number, below: Tone = "warn"): Tone =>
+  v === null || v === undefined ? "neutral" : v >= target ? "good" : below;
+const vsTarget = (v: number | null | undefined, target: number, unit = "") =>
+  `target ${target}${unit}${v === null || v === undefined ? "" : v >= target ? " · on target" : " · below"}`;
+
+function RunningJob({ job }: { job: Job }) {
+  const { data } = useQuery({ queryKey: ["job", job.id], queryFn: () => get<JobDetail>(`/jobs/${job.id}`), refetchInterval: 10_000 });
+  const curve = bestSoFarPoints(data?.trials ?? [], data?.goal?.metric ?? "tps_per_gpu");
+  const gain = job.best?.tps_per_gpu && job.start_tps_per_gpu ? Math.round((job.best.tps_per_gpu / job.start_tps_per_gpu - 1) * 100) : null;
+  return (
+    <Card className="h100"><CardBody>
+      <CardHeader title="Running job" icon={<PlayCircleIcon size={19} />} sub="Live progress and the best result so far"
+        right={<Link to={`/jobs/${job.id}`} className="row text-sm" style={{ gap: 4 }}>Open <ArrowRightIcon size={14} /></Link>} />
+      <Row gap={8} wrap>
+        <span className="text-sm fw-600">#{job.id} · {job.model_name}</span>
+        <StatusChip status={job.status} />
+        <span className="text-xs muted">{job.server_name} · {duration(job.started_at)}</span>
+      </Row>
+      <JobStepper job={job} compact />
+      <StaleJobWarning job={job} />
+      <p className="text-sm muted">
+        Best so far: <b className="num" style={{ color: "var(--text)" }}>{num(job.best?.tps_per_gpu)} tok/s/GPU</b>{job.best ? ` (trial ${job.best.trial_number})` : ""}
+        {gain !== null ? <> · <span className="c-success fw-600">+{gain}%</span> vs start</> : ""}{job.best ? ` · GSM8K ${ppCheck(job.best.accuracy_delta_pp, job.best.accuracy_mode)}` : ""}
+      </p>
+      {curve.length > 1 && data && (
+        <div className="mt-12">
+          <BestSoFarChart trials={data.trials} metric={data.goal?.metric ?? "tps_per_gpu"} height={170} compact />
+        </div>
+      )}
+    </CardBody></Card>
+  );
+}
+
+export default function DashboardPage() {
+  const navigate = useNavigate();
+  const { data: m } = useQuery({ queryKey: ["summary"], queryFn: () => get<MetricsSummary>("/metrics/summary"), refetchInterval: 60_000 });
+  const { data: jobs } = useQuery({ queryKey: ["jobs", "all"], queryFn: () => get<Job[]>("/jobs?status=all"), refetchInterval: 10_000 });
+  // the worker re-checks every server every 2–10 min (Settings → GPU servers); reading the result is cheap
+  const { data: servers, error } = useQuery({ queryKey: ["servers"], queryFn: () => get<Server[]>("/settings/servers"), refetchInterval: 30_000 });
+  const { data: checks } = useQuery({ queryKey: ["settings", "server_checks"], queryFn: () => get<SettingsSection>("/settings/server_checks") });
+  const every = Number(checks?.check_every_minutes ?? 2);
+  const running = jobs?.find((j) => j.status === "running" || j.status === "preparing");
+  const queued = (jobs ?? []).filter((j) => j.status === "queued");
+  const recent = (jobs ?? []).filter((j) => ["done", "partial", "alerted", "failed"].includes(j.status)).slice(0, 5);
+
+  const { data: me } = useMe();
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const name = (me?.display_name || me?.username || "").split(" ")[0];
+
+  return (
+    <div>
+      <section className="welcome">
+        <div className="welcome-text">
+          <div className="eyebrow">Overview</div>
+          <h2>{greeting}{name ? `, ${name}` : ""}</h2>
+          <p>
+            {running ? <>Job <b>#{running.id} · {running.model_name}</b> is {running.status}.</> : "No job is running right now."}
+            {" "}{queued.length > 0 ? `${queued.length} waiting in the queue.` : "The queue is empty."}
+          </p>
+        </div>
+        <Row gap={10} wrap>
+          <Button variant="solid" size="lg" to="/submit" startIcon={<AddCircleIcon size={17} />}>Submit job</Button>
+          <Button variant="outline" size="lg" to="/jobs" startIcon={<ListIcon size={17} />}>View jobs</Button>
+        </Row>
+      </section>
+
+      <StatRow>
+        <StatTile icon={<GaugeIcon size={17} />} label="GPU utilization · this week" value={m?.gpu_util_pct != null ? `${m.gpu_util_pct}%` : "—"}
+          tone={tone(m?.gpu_util_pct, m?.gpu_util_target ?? 70, "bad")} note={vsTarget(m?.gpu_util_pct, m?.gpu_util_target ?? 70, "%")} />
+        <StatTile icon={<BoltIcon size={17} />} label="MFU · this week" value={m?.mfu_pct != null ? `${m.mfu_pct}%` : "—"}
+          note={m?.mfu_pct != null ? "of peak compute, while serving" : "needs the GPU peak (Settings → Utilization)"} />
+        <StatTile icon={<ClockIcon size={17} />} label="Tokens a day · this week" value={m?.daily_tokens_m != null ? `${m.daily_tokens_m} M` : "—"}
+          note="average of the days with jobs" />
+        <StatTile icon={<VerifiedIcon size={17} />} label="Models validated · this month" value={m ? String(m.models_validated) : "—"}
+          tone={tone(m?.models_validated, m?.models_validated_target ?? 2)}
+          note={`target ≥ ${m?.models_validated_target ?? 2}${m?.models_conditional ? ` · ${m.models_conditional} conditional not counted` : ""}`} />
+        <StatTile icon={<CheckCircleIcon size={17} />} label="Job completion · this week" value={m?.job_completion_pct != null ? `${m.job_completion_pct}%` : "—"}
+          tone={tone(m?.job_completion_pct, m?.job_completion_target ?? 90)}
+          note={`${vsTarget(m?.job_completion_pct, m?.job_completion_target ?? 90, "%")}${m?.input_mistakes ? ` · ${m.input_mistakes} input mistake${m.input_mistakes === 1 ? "" : "s"} not counted` : ""}`} />
+      </StatRow>
+
+      <Grid>
+        <Col xs={12} md={7}>
+          {running ? <RunningJob job={running} /> : (
+            <Card className="h100"><CardBody>
+              <CardHeader title="Running job" icon={<PlayCircleIcon size={19} />} sub="Live progress and the best result so far" />
+              <Empty style={{ padding: "40px 16px" }}>
+                <div className="stack" style={{ alignItems: "center", gap: 12 }}>
+                  <span>No job is running.</span>
+                  <Button variant="solid" to="/submit" startIcon={<AddCircleIcon size={16} />}>Submit job</Button>
+                </div>
+              </Empty>
+            </CardBody></Card>
+          )}
+        </Col>
+        <Col xs={12} md={5}>
+          <Stack gap={16}>
+            {error && <Alert tone="error">{(error as Error).message}</Alert>}
+            {(servers ?? []).map((s) => {
+              const c = s.last_check;
+              return (
+                <Card key={s.id}><CardBody>
+                  <Row gap={10} wrap className="mb-12">
+                    <span className="server-ico"><ServerIcon size={18} /></span>
+                    <div className="title grow">{serverLabel(s)}</div>
+                    <Badge variant="outline" label={s.role} />
+                    {c && <Badge tone={c.ok ? "success" : "warning"} label={c.ok ? "Healthy" : "Needs attention"} />}
+                  </Row>
+                  {c ? (
+                    <>
+                      {c.gpu_count > 0 && <p className="text-sm muted">{c.gpu_count} GPUs{c.gpu_memory_gb ? ` · ${c.gpu_memory_gb} GB each` : ""} · driver {c.driver} · CUDA {c.cuda}{c.disk ? ` · ${c.disk.free_tb} TB free` : ""}</p>}
+                      {!c.ok && (c.errors ?? []).map((e) => <p key={e} className="text-sm c-warning">{e}</p>)}
+                      {s.last_check_at && <p className="text-xs faint">Updated {duration(s.last_check_at)} ago</p>}
+                      {c.gpus.length > 0 && <GpuTiles server={s} />}
+                    </>
+                  ) : <p className="text-sm muted">
+                    {s.role === "disabled" ? "Disabled — not checked." : `Waiting for the first automatic check (every ${every} min).`}
+                  </p>}
+                  <Row gap={4} className="mt-12" style={{ marginLeft: -10 }}>
+                    <Button size="sm" to="/settings">Settings</Button>
+                    {s.grafana_url && <Button size="sm" href={s.grafana_url} target="_blank" rel="noopener" endIcon={<ExternalIcon size={13} />}>Open Grafana</Button>}
+                  </Row>
+                </CardBody></Card>
+              );
+            })}
+          </Stack>
+        </Col>
+
+        <Col xs={12} md={5}>
+          <Card className="h100"><CardBody>
+            <CardHeader title="Queue" icon={<ClockIcon size={19} />} iconTone="sky" sub="Jobs waiting for a GPU server" right={queued.length > 0 ? <Badge label={`${queued.length} waiting`} /> : undefined} />
+            {queued.length === 0 ? <p className="text-sm muted">Nothing waiting.</p> : (
+              <Table dense hover>
+                <thead><tr><th>#</th><th>Model</th><th>Waiting</th></tr></thead>
+                <tbody>{queued.map((j) => (
+                  <tr key={j.id} onClick={() => navigate(`/jobs/${j.id}`)}>
+                    <td className="muted num">{j.id}</td><td className="fw-500">{j.model_name}</td><td className="muted nowrap">{duration(j.created_at)}</td>
+                  </tr>
+                ))}</tbody>
+              </Table>
+            )}
+          </CardBody></Card>
+        </Col>
+        <Col xs={12} md={7}>
+          <Card className="h100"><CardBody>
+            <CardHeader title="Recent results" icon={<TrophyIcon size={19} />} iconTone="gold" sub="The latest finished evaluations" right={<Link to="/jobs" className="text-sm">All jobs</Link>} />
+            {recent.length === 0 ? <p className="text-sm muted">No finished jobs yet.</p> : (
+              <Table dense hover>
+                <thead><tr><th>#</th><th>Model</th><th className="right">Best tok/s/GPU</th><th>Verdict</th></tr></thead>
+                <tbody>{recent.map((j) => (
+                  <tr key={j.id} onClick={() => navigate(`/jobs/${j.id}`)}>
+                    <td className="muted num">{j.id}</td><td className="fw-500">{j.model_name}</td><td className="right num fw-600">{j.verdict === "hold" ? <span className="muted fw-500" title="The job ended on Hold: its fastest config did not pass the checks">none passed</span> : num(j.best?.tps_per_gpu)}</td>
+                    <td>{j.verdict ? <VerdictChip verdict={j.verdict} /> : <StatusChip status={j.status} />}</td>
+                  </tr>
+                ))}</tbody>
+              </Table>
+            )}
+          </CardBody></Card>
+        </Col>
+      </Grid>
+    </div>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Explorer/ExplorerPage.tsx ===== */
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, Card, CardBody, Col, Grid, Link, Loading, Select, Table, TextField, Tooltip } from "../../ui";
+import { ExploreIcon, SearchIcon } from "../../ui/icons";
+import { get } from "../../api/client";
+import type { ExplorerRow } from "../../api/jobs";
+import { SourceChip, StatusChip } from "../../components/common/Chips";
+import { dateTime, num, phaseLabel, ppCheck } from "../../utils/format";
+
+/** Up to two letters for the model badge: "Llama-3.1-70B" → "LL", "Qwen2.5-32B" → "QW". */
+const initials = (name: string) => {
+  const words = name.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
+  const two = words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : name.replace(/[^A-Za-z]/g, "").slice(0, 2);
+  return two.toUpperCase() || "?";
+};
+
+const SHOWN = 6;   // tags per row; the full list shows on hover
+
+function settingsText(config: Record<string, unknown>) {
+  return Object.entries(config).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join("\n");
+}
+
+/** A trial's settings as small tags: "tp 4", "kv_cache_dtype fp8_e4m3", "enable_dp_attention" (true). */
+function SettingTags({ config }: { config: Record<string, unknown> }) {
+  const items = Object.entries(config).filter(([, v]) => v !== null && v !== false && v !== undefined);
+  return (
+    <div className="rt-chips">
+      {items.slice(0, SHOWN).map(([k, v]) => (
+        <span key={k} className="rt-chip mono">{v === true ? k : <>{k} <b>{typeof v === "object" ? JSON.stringify(v) : String(v)}</b></>}</span>
+      ))}
+      {items.length > SHOWN && <span className="rt-chip more">+{items.length - SHOWN}</span>}
+    </div>
+  );
+}
+
+const PARAMS = ["", "tp", "dp", "ep", "speculative_algorithm", "speculative_num_steps", "kv_cache_dtype", "weights",
+  "mem_fraction_static", "cuda_graph_max_bs", "attention_backend", "enable_dp_attention"];
+
+export default function ExplorerPage() {
+  const [form, setForm] = useState({ model: "", param: "", value: "", source: "" });
+  const [query, setQuery] = useState(form);
+  const navigate = useNavigate();
+  const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString();
+  const { data, isLoading, error } = useQuery({ queryKey: ["explorer", qs], queryFn: () => get<ExplorerRow[]>(`/trials/search?${qs}`) });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  return (
+    <div>
+      <Card className="mb-16">
+        <CardBody as="form" onSubmit={(e) => { e.preventDefault(); setQuery(form); }}>
+          <Grid gap={14} style={{ alignItems: "end" }}>
+            <Col xs={12} sm={6} md={3}><TextField label="Model contains" placeholder="e.g. qwen" value={form.model} onChange={set("model")} /></Col>
+            <Col xs={12} sm={6} md={3}>
+              <Select label="Parameter" value={form.param} onChange={set("param")}
+                options={PARAMS.map((p) => ({ value: p, label: p || "Any" }))} />
+            </Col>
+            <Col xs={12} sm={6} md={2}><TextField label="Value" value={form.value} onChange={set("value")} disabled={!form.param} /></Col>
+            <Col xs={12} sm={6} md={2}>
+              <Select label="Source" value={form.source} onChange={set("source")}
+                options={["", "cookbook", "agent", "planner", "profile", "user", "reused"].map((s) => ({ value: s, label: s || "Any" }))} />
+            </Col>
+            <Col xs={12} md={2}><Button type="submit" variant="solid" fullWidth startIcon={<SearchIcon size={16} />}>Search</Button></Col>
+          </Grid>
+        </CardBody>
+      </Card>
+      {isLoading && <Loading />}
+      {error && <Alert tone="error">{(error as Error).message}</Alert>}
+      {data && (
+        <Card className="rt-card">
+          <div className="rt-head">
+            <span className="card-ico"><ExploreIcon size={18} /></span>
+            <div className="grow minw0">
+              <div className="rt-title">Trials</div>
+              <div className="text-xs muted">{data.length} {data.length === 1 ? "trial" : "trials"} match · click a row to open the trial</div>
+            </div>
+          </div>
+          <Table hover className="rt">
+            <thead><tr><th>Model</th><th>Phase</th><th>Key settings</th><th>Source</th><th className="right">tok/s/GPU</th><th className="right">GSM8K vs base</th><th>Status</th><th className="right">Finished</th></tr></thead>
+            <tbody>
+              {data.map((r, i) => {
+                const [date, time] = dateTime(r.finished_at).split(", ");
+                return (
+                  <tr key={r.trial_id} onClick={() => navigate(`/trials/${r.trial_id}`)} style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}>
+                    <td>
+                      <div className="rt-fam">
+                        <span className="rt-mono">{initials(r.model_name)}</span>
+                        <div className="minw0">
+                          <div className="rt-name truncate" title={r.model_name} style={{ maxWidth: 200 }}>{r.model_name}</div>
+                          <div className="rt-sub num">Job #{r.job_id} · trial {r.trial_number}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span className="rt-chip">{phaseLabel(r.phase)}</span></td>
+                    <td style={{ maxWidth: 440 }} title={settingsText(r.config)}><SettingTags config={r.config} /></td>
+                    <td style={{ maxWidth: 240 }}><SourceChip source={r.source} /><AgentSource s={r.agent_source} /></td>
+                    <td className="right"><span className="rt-big num">{num(r.tps_per_gpu)}</span></td>
+                    <td className="right nowrap num fw-600">{ppCheck(r.accuracy_delta_pp, r.accuracy_mode)}</td>
+                    <td><StatusChip status={r.status} /></td>
+                    <td className="right"><div className="rt-date">{date}</div>{time && <div className="rt-sub">{time}</div>}</td>
+                  </tr>
+                );
+              })}
+              {data.length === 0 && <tr><td colSpan={8} className="tc muted" style={{ padding: 32 }}>No trials match.</td></tr>}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      <p className="text-sm muted mt-12">
+        Every trial of every job is kept. The Parameter Planner uses the same history to start new jobs from values that worked before.
+      </p>
+    </div>
+  );
+}
+
+/** A recipe-agent idea: where it came from (page kind and title, a link to open it), the quote on hover. */
+function AgentSource({ s }: { s: ExplorerRow["agent_source"] }) {
+  if (!s) return null;
+  const text = `${s.kind}${s.title ? `: ${s.title}` : ""}`;
+  const body = s.url
+    ? <Link href={s.url} external onClick={(e) => e.stopPropagation()}>{text} ↗</Link>
+    : text;
+  const line = <div className="text-xs muted truncate mt-4" style={{ maxWidth: 220 }}>{body}</div>;
+  return s.quote ? <Tooltip title={`“${s.quote}”`} block>{line}</Tooltip> : line;
+}
+
+
+
+/* ===== FILE: src/pages/Jobs/AccuracySampling.tsx ===== */
+// Overview: this job's GSM8K next to the same model's GSM8K at other sampling settings (earlier jobs), against
+// the target, with the maker's sampling advice from the model card for reference. It answers "did the sampling
+// settings cost accuracy?" — e.g. the card's chat settings (temperature 1.0, presence penalty 2.0) vs ours (0, 0).
+import { Badge, Card, CardBody, Link, useUp } from "../../ui";
+import { InfoIcon } from "../../ui/icons";
+import type { JobDetail, SamplingRun } from "../../api/jobs";
+import { C, ChartTitle } from "../../components/common/chartKit";
+import { GrowBar, adviceDiff, cardOf, pickAdvice, useAgentRuns, useCountUp } from "../../components/agent/modelCard";
+import { accPct } from "../../utils/format";
+
+const fmt = (v: number | null) => (v === null ? "default" : String(+v.toFixed(2)));
+const settingsText = (r: SamplingRun) => `temp ${fmt(r.temperature)} · presence ${fmt(r.presence_penalty)}${r.top_k !== null ? ` · top-k ${r.top_k}` : ""}`;
+
+export default function AccuracySampling({ job }: { job: JobDetail }) {
+  const { data: runs } = useAgentRuns(job.id);
+  const rows = job.accuracy_by_sampling ?? [];
+  const mine = rows.find((r) => r.this_job) ?? null;
+  const card = cardOf(runs);
+  const ev = job.eval_settings ?? {};
+  // how this job's test actually ran (a profile can turn thinking on while the form says "model default")
+  const advice = pickAdvice(card?.sampling, mine?.thinking ?? (ev.thinking === "on" ? "on" : "off"));
+  const shown = useCountUp(mine?.accuracy ?? 0);
+  const wide = useUp("md");
+  if (!mine) return null;
+
+  const base = job.base_accuracy;
+  const trial = job.trials.find((t) => t.number === mine.trial_number);
+  const passed = trial?.status === "pass";
+  const used = { temperature: mine.temperature, presence_penalty: mine.presence_penalty, ...(mine.top_k !== null ? { top_k: mine.top_k } : {}) };
+  const diff = adviceDiff(advice, used).filter(([label]) => ["temperature", "presence penalty", "top_k"].includes(label)
+    && (label !== "top_k" || mine.top_k !== null));
+  const cardRun = advice ? rows.find((r) => !r.this_job && r.temperature === (advice.temperature ?? null)
+    && r.presence_penalty === (advice.presence_penalty ?? null)) : undefined;
+  const values = [...rows.map((r) => r.accuracy), base];
+  const lo = Math.max(0, Math.floor(Math.min(...values) - 8)), hi = Math.min(100, Math.ceil(Math.max(...values) + 4));
+  const at = (v: number) => ((v - lo) / (hi - lo || 1)) * 100;
+
+  return (
+    <Card><CardBody>
+      <ChartTitle title="Accuracy and sampling settings"
+        sub="This job's first full GSM8K next to the same model at other sampling settings (earlier jobs). Dashed line = the target." />
+      <div style={{ display: "grid", gridTemplateColumns: wide ? "220px minmax(0,1fr)" : "1fr", gap: 24, alignItems: "center", marginTop: 8 }}>
+        <div>
+          <div className="row" style={{ gap: 10, alignItems: "baseline" }}>
+            <span className="num" style={{ fontFamily: "var(--font-display)", fontSize: 38, fontWeight: 650, letterSpacing: "-0.03em", lineHeight: 1.1 }}>{shown.toFixed(1)}%</span>
+            {trial && <Badge label={passed ? "Pass" : trial.status === "fail" ? "Below target" : trial.status}
+              tone={passed ? "success" : trial.status === "fail" ? "error" : "neutral"} />}
+          </div>
+          <p className="text-sm muted mt-4">
+            GSM8K · target {base}% · {mine.accuracy >= base ? "+" : "−"}{Math.abs(mine.accuracy - base).toFixed(1)}%p
+          </p>
+          <p className="text-sm muted">{settingsText(mine)}</p>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(110px,170px) minmax(0,1fr) 56px", gap: "12px 14px", alignItems: "center" }}>
+          {rows.map((r) => {
+            const good = r.this_job ? passed : r.accuracy >= base;
+            const isCard = cardRun && r.job_id === cardRun.job_id;
+            return (
+              <div key={r.job_id} className="contents">
+                <div className="minw0">
+                  <div className={`text-sm truncate ${r.this_job ? "fw-700" : ""}`}>
+                    {r.this_job ? "This test" : <Link to={`/jobs/${r.job_id}`}>Job #{r.job_id}</Link>}
+                    {isCard && <Badge size="sm" variant="outline" label="card's settings" className="ml-8" />}
+                  </div>
+                  <div className="text-xs muted truncate">{settingsText(r)}</div>
+                </div>
+                <GrowBar pct={at(r.accuracy)} color={good ? C.aqua : C.orange} marker={at(base)} height={10}
+                  tip={`${r.this_job ? "This job" : `Job #${r.job_id}`}, trial ${r.trial_number} · GSM8K ${accPct(r.accuracy)} · ${settingsText(r)}`} />
+                <div className={`text-sm right num ${r.this_job ? "fw-700" : ""}`}>{accPct(r.accuracy)}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {advice && (diff.length ? (
+        <div className="alert alert-warning mt-16">
+          <InfoIcon size={18} className="alert-icon" />
+          <div className="alert-body">
+            The model card suggests {diff.map(([label, v]) => `${label} ${v}`).join(", ")} ({advice.mode.toLowerCase()}).
+            {cardRun ? ` With those settings this model scored ${accPct(cardRun.accuracy)} on GSM8K (job #${cardRun.job_id}).` : ""}
+            {" "}This test keeps its own settings; the card's advice is shown for reference, never applied.
+            {card?.url && <> <Link href={card.url}>Open card ↗</Link></>}
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm muted mt-12">
+          This test's temperature and presence penalty match the model card's advice ({advice.mode.toLowerCase()}).
+        </p>
+      ))}
+    </CardBody></Card>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Jobs/AgentHighlights.tsx ===== */
+// Agent tab, top of the newest run: what the agent's ideas did, in one glance — the headline with the speed gain
+// and two bars, one card per command from the maker's model card, and where the ideas came from. The step-by-step
+// log below stays exactly as it was.
+import { Badge, Link, cx, useUp, type Tone as BadgeTone } from "../../ui";
+import {
+  ArticleIcon, BuildIcon, ChevronRightIcon, ColumnsIcon, GitHubIcon, LightbulbIcon, MemoryIcon, RocketIcon, TuneIcon,
+  VerifiedIcon,
+} from "../../ui/icons";
+import type { AgentCandidate, AgentRun, JobDetail, Trial } from "../../api/jobs";
+import { C } from "../../components/common/chartKit";
+import { GrowBar, cardOf, fromCard, isKept, useCountUp } from "../../components/agent/modelCard";
+import { num, ppCheck } from "../../utils/format";
+
+const ACTIVE = ["queued", "preparing", "running"];
+type Tone = "ok" | "bad" | "neutral" | "live";
+const TONE_BADGE: Record<Tone, BadgeTone> = { ok: "success", bad: "error", neutral: "neutral", live: "info" };
+
+/** What kind of idea a flag set is: a name and an icon for its card. */
+export function ideaKind(c: AgentCandidate): { name: string; icon: JSX.Element } {
+  const f = c.validation?.ok ? c.flags : {};
+  const raw = String(c.validation?.raw ?? "");
+  const keys = Object.keys(f);
+  const algo = String(f.speculative_algorithm ?? "").toUpperCase();
+  if (algo) return { name: ["NEXTN", "MTP", "EAGLE"].includes(algo) ? "MTP speculative" : `${algo} speculative`, icon: <RocketIcon size={17} /> };
+  if (/tool-call-parser|tool_call_parser/.test(raw)) return { name: "Tool use", icon: <BuildIcon size={17} /> };
+  if (keys.length && keys.every((k) => ["tp", "dp", "ep", "pp", "mem_fraction_static"].includes(k)))
+    return { name: "Basic launch", icon: <ColumnsIcon size={17} /> };
+  if (keys.some((k) => /mem_fraction|max_running|chunked_prefill|max_total/.test(k))) return { name: "Memory and batching", icon: <MemoryIcon size={17} /> };
+  if (keys.some((k) => /^(tp|dp|ep|pp)$|dp_attention/.test(k))) return { name: "Parallelism", icon: <ColumnsIcon size={17} /> };
+  return { name: keys.length ? "Server setting" : "Suggestion", icon: <TuneIcon size={17} /> };
+}
+
+const pctGain = (score: number | null, base: number | null | undefined) => (score !== null && base ? ((score - base) / base) * 100 : null);
+
+/** One command's fate: the chip on its card. */
+function fate(c: AgentCandidate, trial: Trial | undefined, kept: boolean, base: number | null, finished: boolean,
+  verified: boolean): [Tone, string] {
+  const v = c.validation;
+  if (!v?.ok) {
+    const why = (v?.reasons ?? []).join(" ");
+    return ["neutral", /nothing left|changes what the server does/.test(why) ? "Not a speed setting" : "Rejected"];
+  }
+  if (trial) {
+    if (trial.status === "fail") return ["bad", "Failed"];
+    if (["pending", "running"].includes(trial.status)) return ["live", "Running"];
+    const g = pctGain(trial.tps_per_gpu, base);
+    const gTxt = g !== null ? `${g >= 0 ? "+" : "−"}${Math.abs(g).toFixed(0)}%` : "";
+    return kept ? ["ok", `${gTxt} · ${finished ? "kept" : "best so far"}`] : ["neutral", `${gTxt} · not kept`.replace(/^ · /, "")];
+  }
+  if (v.result) return ["neutral", /same as a configuration/.test(v.result) ? "Same as tried" : "Skipped"];
+  if (verified) return ["neutral", "Not tried · verify only"];
+  return finished ? ["neutral", "Not tried"] : ["live", "Queued"];
+}
+
+function short(flags: string, n = 70) {
+  return flags.length > n ? `${flags.slice(0, n - 1)}…` : flags;
+}
+
+export default function AgentHighlights({ run, job, flagText, fallback }: { run: AgentRun; job: JobDetail;
+  flagText: (f: Record<string, unknown>) => string; fallback: React.ReactNode }) {
+  const finished = !ACTIVE.includes(job.status);
+  const trialById = new Map(job.trials.map((t) => [t.id, t]));
+  const bestNumber = job.best?.trial_number ?? null;
+  const base = job.start_tps_per_gpu ?? null;
+  const card = cardOf([run]);
+  const verify = job.trials.find((t) => t.phase === "verify");
+  const verified = !!verify && !job.trials.some((t) => t.phase === "B");
+  const verifiedJob = verified ? /job #(\d+)/.exec(verify!.planner_reason ?? "")?.[1] : undefined;
+
+  const cardCands = run.candidates.filter(fromCard);
+  const tried = run.candidates.filter((c) => c.tried_trial_id && trialById.has(c.tried_trial_id));
+  // kept = in the final config; the card's idea first, then the biggest gain
+  const keptAll = tried.filter((c) => isKept(c, trialById.get(c.tried_trial_id!), job.best))
+    .sort((a, b) => Number(fromCard(b)) - Number(fromCard(a))
+      || (trialById.get(b.tried_trial_id!)!.tps_per_gpu ?? 0) - (trialById.get(a.tried_trial_id!)!.tps_per_gpu ?? 0));
+  const kept = keptAll[0];
+  const triedCard = tried.filter(fromCard);
+  const okCard = cardCands.filter((c) => c.validation?.ok);
+
+  // the headline story, most important first
+  let story: { title: string; sub: React.ReactNode; cand?: AgentCandidate; trial?: Trial; tone: Tone } | null = null;
+  const source = (c: AgentCandidate) => fromCard(c) ? <>from the <b>{card?.repo ?? "maker's"}</b> model card</> : <>from <Link href={c.source_url ?? undefined} external>{c.validation?.title || "a public page"}</Link></>;
+  if (kept) {
+    const t = trialById.get(kept.tried_trial_id!)!;
+    const built = bestNumber !== null && t.number !== bestNumber ? ` — the chosen trial ${bestNumber} builds on it` : "";
+    story = { title: fromCard(kept) ? "The maker's tip paid off" : "An agent idea paid off", cand: kept, trial: t, tone: "ok",
+      sub: <>{ideaKind(kept).name}, {source(kept)} · trial {t.number}, {finished ? "in the final config" : "in the best config so far"}{built}</> };
+  } else if (triedCard.length) {
+    const c = triedCard[0], t = trialById.get(c.tried_trial_id!)!;
+    story = { title: "The maker's tip was tried", cand: c, trial: t, tone: "neutral",
+      sub: <>{ideaKind(c).name}, {source(c)} · trial {t.number} — other settings were faster</> };
+  } else if (tried.length) {
+    const c = tried[0], t = trialById.get(c.tried_trial_id!)!;
+    story = { title: "An agent idea was tried", cand: c, trial: t, tone: "neutral",
+      sub: <>{ideaKind(c).name}, {source(c)} · trial {t.number} — other settings were faster</> };
+  } else if (okCard.length) {
+    const n = okCard.length;
+    story = { title: `The maker suggests ${n} speed setting${n > 1 ? "s" : ""}`, tone: "neutral",
+      sub: verified ? <>Not tried: this job only re-checked the best config of {verifiedJob ? `job #${verifiedJob}` : "an earlier job"}. Choose Fresh search to try {n > 1 ? "them" : "it"}.</>
+        : !finished ? <>Queued for the speed test (Phase B), tried first.</> : <>Not tried in this job — the speed test did not reach {n > 1 ? "them" : "it"}.</> };
+  }
+
+  const pages = run.events.filter((e) => e.kind === "page");
+  const ghPages = pages.filter((p) => p.source === "issue" || p.source === "pr").length;
+  const blogPages = pages.filter((p) => p.source === "blog").length;
+  const nonCardTried = tried.filter((c) => !fromCard(c)).length;
+  const summary = <div className="text-sm mt-12">{fallback}</div>;
+  if (!story && !card) return summary;
+
+  return (
+    <div className="mt-12">
+      {story ? <Hero story={story} base={base} flagText={flagText} /> : summary}
+      {cardCands.length > 0 && (
+        <div className="idea-grid">
+          {cardCands.slice(0, 6).map((c) => {
+            const t = c.tried_trial_id ? trialById.get(c.tried_trial_id) : undefined;
+            const [tone, label] = fate(c, t, isKept(c, t, job.best), base, finished, verified);
+            const k = ideaKind(c);
+            const flags = c.validation?.ok ? flagText(c.flags) : String(c.validation?.raw ?? flagText(c.flags));
+            return (
+              <div key={c.id} title={flags} className={cx("idea", tone === "ok" && "is-kept")}>
+                <div className="row" style={{ gap: 7 }}>
+                  <span className={tone === "ok" ? "c-success" : "muted"} style={{ display: "flex" }}>{k.icon}</span>
+                  <span className="text-sm fw-600 truncate grow">{k.name}</span>
+                  <Badge size="sm" tone={TONE_BADGE[tone]} variant={tone === "neutral" ? "soft" : "solid"} label={label} />
+                </div>
+                <div className="mono muted break mt-4" style={{ fontSize: 11.5 }}>{short(flags)}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="row wrap mt-12" style={{ gap: 6, rowGap: 6 }}>
+        <span className="overline" style={{ marginRight: 4 }}>Sources</span>
+        <SourceChip icon={<VerifiedIcon size={14} />} accent={card?.card_status === "read"}
+          label={`Model card · ${cardLabel(card?.card_status, cardCands, okCard.length, triedCard.length, !!kept && fromCard(kept))}`} />
+        <ChevronRightIcon size={15} className="faint" />
+        <SourceChip icon={<GitHubIcon size={13} />} label={`GitHub · ${ghPages} page${ghPages === 1 ? "" : "s"}${nonCardTried ? ` · ${nonCardTried} tried` : ""}`} />
+        <ChevronRightIcon size={15} className="faint" />
+        <SourceChip icon={<ArticleIcon size={14} />} label={`Blog · ${blogPages} page${blogPages === 1 ? "" : "s"}`} />
+      </div>
+    </div>
+  );
+}
+
+function cardLabel(status: string | undefined, cands: AgentCandidate[], ok: number, tried: number, kept: boolean): string {
+  if (status === "gated") return "gated, needs a login";
+  if (status === "not_found") return "no card";
+  if (status === "no_name") return "no public name";
+  if (status === "error") return "could not be read";
+  if (!status) return "not read";
+  if (kept) return "1 kept";
+  if (tried) return `${tried} tried`;
+  if (ok) return `${ok} speed setting${ok > 1 ? "s" : ""}`;
+  return cands.length ? "no speed settings" : "no SGLang commands";
+}
+
+function SourceChip({ icon, label, accent = false }: { icon: JSX.Element; label: string; accent?: boolean }) {
+  return <Badge tone={accent ? "info" : "neutral"} variant={accent ? "soft" : "outline"}>{icon}{label}</Badge>;
+}
+
+function Hero({ story, base, flagText }: { story: { title: string; sub: React.ReactNode; cand?: AgentCandidate; trial?: Trial; tone: Tone };
+  base: number | null; flagText: (f: Record<string, unknown>) => string }) {
+  const score = story.trial?.tps_per_gpu ?? null;
+  const g = pctGain(score, base);
+  const shown = useCountUp(Math.abs(g ?? 0));
+  const wide = useUp("sm");
+  const max = Math.max(base ?? 0, score ?? 0) * 1.15 || 1;
+  const kept = story.tone === "ok";
+  return (
+    <div className={cx("hero", kept && "is-kept")}>
+      <div style={{ display: "grid", gridTemplateColumns: wide ? "minmax(0,1fr) auto" : "1fr", gap: 14, alignItems: "center" }}>
+        <div className="row minw0" style={{ gap: 14 }}>
+          <span className={cx("hero-icon", kept && "is-kept")}>
+            {story.cand && fromCard(story.cand) ? <VerifiedIcon size={22} /> : <LightbulbIcon size={22} />}
+          </span>
+          <div className="minw0">
+            <div className="title">{story.title}</div>
+            <div className="text-sm muted">{story.sub}</div>
+          </div>
+        </div>
+        {g !== null && (
+          <div style={{ textAlign: wide ? "right" : "left" }}>
+            <div className={cx("num", g >= 0 ? (kept ? "c-success" : undefined) : "c-error")}
+              style={{ fontFamily: "var(--font-display)", fontSize: 34, fontWeight: 650, letterSpacing: "-0.03em", lineHeight: 1.1 }}>
+              {g >= 0 ? "+" : "−"}{shown.toFixed(0)}%
+            </div>
+            <div className="text-xs muted">tok/s per GPU vs the start config</div>
+          </div>
+        )}
+      </div>
+      {score !== null && base !== null && (
+        <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "130px minmax(0,1fr) 64px", gap: 10, alignItems: "center" }}>
+          <span className="text-sm muted">Start config</span>
+          <GrowBar pct={(base / max) * 100} color={C.grey} tip={`Start config · ${num(base)} tok/s per GPU`} height={12} />
+          <span className="text-sm right num">{num(base)}</span>
+          <span className="text-sm fw-600 truncate">+ {story.cand ? ideaKind(story.cand).name : "idea"}</span>
+          <GrowBar pct={(score / max) * 100} color={kept ? C.aqua : C.blue} height={12}
+            tip={<>Trial {story.trial!.number} · {num(score)} tok/s per GPU{story.trial!.accuracy_delta_pp !== null ? ` · GSM8K ${ppCheck(story.trial!.accuracy_delta_pp, story.trial!.accuracy_mode)}` : ""}<br />{story.cand ? flagText(story.cand.flags) : ""}</>} />
+          <span className="text-sm right num fw-600">{num(score)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Jobs/AgentTab.tsx ===== */
+// Agent tab: a live, step-by-step feed of the recipe agent (search → read each page → check → speed test).
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Badge, Button, Card, CardBody, Collapse, Link, Loading, Row, Spacer, Spinner, Stack, Text, Tooltip, cx, type Tone as BadgeTone } from "../../ui";
+import {
+  CancelIcon, CheckCircleIcon, ChevronRightIcon, ExpandLessIcon, ExpandMoreIcon, FlagIcon, HistoryIcon, InfoIcon, PlayCircleIcon,
+  RemoveCircleIcon, RobotIcon, SearchIcon, TrophyIcon, VerifiedIcon, WarningIcon,
+} from "../../ui/icons";
+import { get } from "../../api/client";
+import type { AgentCandidate, AgentError, AgentRun, AgentStep, JobDetail, Trial } from "../../api/jobs";
+import { dateTime, num, ppCheck } from "../../utils/format";
+import AgentHighlights from "./AgentHighlights";
+import { isKept } from "../../components/agent/modelCard";
+
+type Tone = "ok" | "bad" | "warn" | "neutral" | "live";
+type Filter = "all" | "suggestions" | "rejected" | "problems" | "trials";
+interface Row {
+  key: string; t: number | null; icon: JSX.Element; text: React.ReactNode; result: [Tone, string];
+  detail?: React.ReactNode; tags: Filter[]; openByDefault?: boolean;
+}
+
+const ACTIVE = ["queued", "preparing", "running"];
+const SETTINGS_LINK = "/settings?tab=agent";
+
+/** {cuda_graph_max_bs: 256, enable_x: true} → "--cuda-graph-max-bs 256 --enable-x" */
+export function flagText(flags: Record<string, unknown>, env?: Record<string, string> | null): string {
+  if (typeof flags.raw === "string") return flags.raw;
+  const vars = Object.entries(env ?? {}).map(([k, v]) => `${k}=${v}`);
+  return [...vars, ...Object.entries(flags)
+    .filter(([, v]) => v !== false && v !== null && v !== undefined)
+    .map(([k, v]) => k.startsWith("env:") ? `${k.slice(4)}=${v}`
+      : `--${k.replace(/_/g, "-")}${v === true ? "" : ` ${typeof v === "object" ? JSON.stringify(v) : v}`}`)]
+    .join(" ");
+}
+
+/** 75.4 → "1:15" */
+export function clock(t: number | null | undefined): string {
+  if (t === null || t === undefined) return "—";
+  const s = Math.max(0, Math.floor(t));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function gain(score: number | null, base: number | null | undefined): number | null {
+  return score !== null && base ? ((score - base) / base) * 100 : null;
+}
+const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`;
+
+const TONE_BADGE: Record<Tone, BadgeTone> = { ok: "success", bad: "error", warn: "warning", neutral: "neutral", live: "info" };
+function ResultChip({ tone, label }: { tone: Tone; label: string }) {
+  return <Badge tone={TONE_BADGE[tone]} label={label} className="result-chip" />;
+}
+
+const ICON = {
+  ok: <CheckCircleIcon size={17} className="c-success" />, bad: <CancelIcon size={17} className="c-error" />,
+  warn: <WarningIcon size={17} className="c-warning" />, info: <InfoIcon size={17} className="c-info" />,
+  search: <SearchIcon size={17} className="c-info" />, none: <RemoveCircleIcon size={17} className="faint" />,
+  live: <Spinner size={15} />, play: <PlayCircleIcon size={17} className="c-info" />,
+  won: <TrophyIcon size={17} className="c-success" />, flag: <FlagIcon size={17} className="c-info" />,
+  cache: <HistoryIcon size={17} className="c-info" />, card: <VerifiedIcon size={17} className="c-info" />,
+};
+
+function Mono({ children }: { children: React.ReactNode }) {
+  return <span className="mono" style={{ fontSize: 12.5, wordBreak: "break-word" }}>{children}</span>;
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" className="copy-mini"
+      onClick={(e) => {
+        e.stopPropagation();
+        navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1200); }).catch(() => undefined);
+      }}>
+      {done ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+function SettingsButton({ action }: { action?: AgentError["action"] }) {
+  if (!action) return null;
+  return (
+    <Button size="sm" variant="outline" to={SETTINGS_LINK}>
+      {action === "github_token" ? "Add GitHub token" : action === "github_token_change" ? "Change GitHub token" : "Open Settings"}
+    </Button>
+  );
+}
+
+function ErrorDetail({ error }: { error: AgentError }) {
+  return (
+    <div>
+      <Text size="sm">{error.message}{error.hint ? `. ${error.hint}` : ""}</Text>
+      {error.detail && error.detail !== error.message && (
+        <Text size="xs" tone="muted" className="mono" style={{ wordBreak: "break-word" }}>{error.detail}</Text>
+      )}
+      {error.action && <div className="mt-4"><SettingsButton action={error.action} /></div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- the tab
+
+export default function AgentTab({ job }: { job: JobDetail }) {
+  const active = ACTIVE.includes(job.status);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["agent", job.id], queryFn: () => get<AgentRun[]>(`/jobs/${job.id}/agent`),
+    // every 2 s while the agent works, every 10 s while the job tries its suggestions, then stop
+    refetchInterval: (q) => (q.state.data?.some((r) => r.status === "running") ? 2000 : active ? 10_000 : false),
+  });
+  if (isLoading) return <Loading />;
+  if (error) return <Alert tone="error">{(error as Error).message}</Alert>;
+  if (!data?.length) {
+    return <Alert tone="info">The recipe agent has not run for this job. It starts when a job is submitted, if it is turned on in Settings → Recipe agent.</Alert>;
+  }
+  const runs = [...data].reverse();                 // newest first
+  return <Stack gap={16}>{runs.map((r, i) => <RunCard key={r.id} run={r} job={job} older={i > 0} />)}</Stack>;
+}
+
+function useNow(enabled: boolean) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [enabled]);
+  return now;
+}
+
+function RunCard({ run, job, older }: { run: AgentRun; job: JobDetail; older: boolean }) {
+  const running = run.status === "running";
+  const now = useNow(running);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [expanded, setExpanded] = useState(!older);
+
+  const model = useMemo(() => buildModel(run, job), [run, job]);
+  const startedMs = run.created_at ? new Date(run.created_at).getTime() : null;
+  const elapsed = startedMs ? ((run.finished_at ? new Date(run.finished_at).getTime() : now) - startedMs) / 1000 : null;
+
+  const header = (
+    <Row gap={10} wrap style={{ rowGap: 6 }}>
+      <span className="feature-icon"><RobotIcon size={19} /></span>
+      <span className="card-title">Recipe agent</span>
+      <RunStatus run={run} model={model} />
+      <Spacer />
+      <Text size="sm" tone="muted" className="num">
+        {[run.llm_model, model.pagesTotal ? `${model.pagesTotal} pages` : null,
+          model.tokens ? `${num(model.tokens / 1000, 1)}k tokens` : null,
+          elapsed !== null ? clock(elapsed) : null].filter(Boolean).join(" · ")}
+      </Text>
+      {older && <Button size="sm" onClick={() => setExpanded((v) => !v)}>{expanded ? "Hide" : "Show"} earlier run</Button>}
+    </Row>
+  );
+
+  // off / skipped / failed before any step: one clear card
+  if (["off", "skipped"].includes(run.status) || (run.status === "failed" && !run.events.length)) {
+    const text = run.status === "off" ? "The recipe agent is turned off, so this job runs without it."
+      : run.status === "skipped" ? "No LLM is set up for the recipe agent, so this job runs without it."
+        : `The recipe agent failed: ${run.error ?? "unknown error"}. The job runs without it.`;
+    return (
+      <Card><CardBody>
+        {header}
+        <Alert tone={run.status === "failed" ? "error" : "info"} className="mt-12">
+          <Row gap={12} wrap justify="space-between">
+            <span>{text}</span>
+            <Button size="sm" variant="outline" to={SETTINGS_LINK}>{run.status === "skipped" ? "Set up LLM" : "Open Settings"}</Button>
+          </Row>
+        </Alert>
+      </CardBody></Card>
+    );
+  }
+
+  const rows = model.rows.filter((r) => filter === "all" || r.tags.includes(filter));
+  const isOpen = (r: Row) => open[r.key] ?? !!r.openByDefault;
+  return (
+    <Card><CardBody>
+      {header}
+      <Collapse open={expanded}>
+        {model.attention.length > 0 && (
+          <Alert tone="warning" className="mt-12">
+            <Row gap={12} wrap justify="space-between" align="flex-start">
+              <div>{model.attention.map((a) => <div key={a.message}>{a.message}{a.hint ? `. ${a.hint}` : ""}</div>)}</div>
+              <SettingsButton action={model.attention.find((a) => a.action)?.action} />
+            </Row>
+          </Alert>
+        )}
+        {older || running ? <Text size="sm" className="mt-12">{model.outcome}</Text>
+          : <AgentHighlights run={run} job={job} flagText={flagText} fallback={model.outcome} />}
+        <Funnel model={model} />
+        <Text size="xs" tone="muted" className="mt-8">
+          The agent only adds speed-test candidates; it never changes accuracy settings.
+          {model.passed > 0 && <> · <Link to="/recipes">Draft recipe saved, review it on the Recipes page</Link></>}
+        </Text>
+
+        <Row gap={6} wrap className="mt-16" style={{ rowGap: 6 }}>
+          {(["all", "suggestions", "rejected", "problems", "trials"] as Filter[]).map((f) => {
+            const n = f === "all" ? model.rows.length : model.rows.filter((r) => r.tags.includes(f)).length;
+            if (f !== "all" && !n) return null;
+            return (
+              <button key={f} type="button" className={cx("pill", filter === f && "is-active")} onClick={() => setFilter(f)}>
+                {FILTER_LABEL[f]} <span className="pill-n">{n}</span>
+              </button>
+            );
+          })}
+        </Row>
+
+        <div className="feed mt-12">
+          <div className="feed-row feed-head">
+            <span>Time</span><span /><span>Step</span><span className="right">Result</span><span />
+          </div>
+          {rows.map((r) => {
+            const sep = filter === "all" ? model.separators[r.key] : undefined;
+            return (
+              <div key={r.key}>
+                {sep && <div className="feed-sep">{sep}</div>}
+                <div className="feed-item">
+                  <div className={cx("feed-row", !!r.detail && "is-clickable")}
+                    onClick={() => r.detail && setOpen((o) => ({ ...o, [r.key]: !isOpen(r) }))}>
+                    <Tooltip title={r.t !== null && startedMs ? dateTime(new Date(startedMs + r.t * 1000).toISOString()) : ""}>
+                      <span className="mono muted" style={{ fontSize: 12 }}>{clock(r.t)}</span>
+                    </Tooltip>
+                    <span style={{ display: "flex" }}>{r.icon}</span>
+                    <span className="truncate" style={{ fontSize: 13.5 }}>{r.text}</span>
+                    <span className="right minw0"><ResultChip tone={r.result[0]} label={r.result[1]} /></span>
+                    <span className="muted" style={{ display: "flex" }}>{r.detail ? (isOpen(r) ? <ExpandLessIcon size={16} /> : <ExpandMoreIcon size={16} />) : null}</span>
+                  </div>
+                  {r.detail && <Collapse open={isOpen(r)}>
+                    <div className="feed-detail">{r.detail}</div>
+                  </Collapse>}
+                </div>
+              </div>
+            );
+          })}
+          {!rows.length && <Text size="sm" tone="muted" style={{ padding: 12 }}>Nothing to show for this filter.</Text>}
+        </div>
+        <Text size="xs" tone="muted" className="mt-8">
+          Time is minutes:seconds since the agent started; hover a time for the date.{running ? " Updates every 2 seconds." : ""}
+        </Text>
+      </Collapse>
+    </CardBody></Card>
+  );
+}
+
+const FILTER_LABEL: Record<Filter, string> = { all: "All", suggestions: "Suggestions", rejected: "Rejected", problems: "Problems", trials: "Trials" };
+
+function RunStatus({ run, model }: { run: AgentRun; model: Model }) {
+  if (run.status === "running") {
+    return (
+      <Badge tone="info">
+        <Spinner size={11} style={{ borderWidth: 1.5 }} />
+        {model.reading ? `Running · page ${model.reading.n} of ${model.reading.total}` : "Running"}
+      </Badge>
+    );
+  }
+  const map: Record<string, [BadgeTone, string]> = {
+    done: ["success", "Finished"], failed: ["error", "Failed"], off: ["neutral", "Off"], skipped: ["neutral", "Skipped"],
+  };
+  const [color, label] = map[run.status] ?? ["neutral", run.status];
+  return <Badge tone={color} label={model.cached ? `${label} · reused` : label} />;
+}
+
+function Funnel({ model }: { model: Model }) {
+  const steps: [number, string, boolean][] = [
+    [model.pagesRead, `${model.pagesRead === 1 ? "page" : "pages"} read${model.cached ? " (reused)" : ""}`, false],
+    [model.suggestions, model.suggestions === 1 ? "suggestion" : "suggestions", false], [model.passed, "passed", false],
+    [model.tried, "tried", false],
+  ];
+  if (model.tried) steps.push([model.kept, model.keptGain !== null && model.kept ? `kept, ${signed(model.keptGain)}` : "kept", model.kept > 0]);
+  return (
+    <div className="row wrap mt-12" style={{ rowGap: 6, gap: 2 }}>
+      {steps.map(([n, label, good], i) => (
+        <span key={label} className="row" style={{ gap: 2 }}>
+          {i > 0 && <ChevronRightIcon size={15} className="faint" />}
+          <Badge tone={good ? "success" : "neutral"} variant={good ? "soft" : "outline"}>
+            <b className="num" style={{ color: good ? undefined : "var(--text)" }}>{n}</b> {label}
+          </Badge>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- data → rows
+
+interface Model {
+  rows: Row[]; separators: Record<string, string>; attention: AgentError[]; outcome: React.ReactNode;
+  pagesTotal: number; pagesRead: number; suggestions: number; passed: number; tried: number; kept: number;
+  keptGain: number | null; tokens: number; reading: AgentStep | null; cached: boolean;
+}
+
+function buildModel(run: AgentRun, job: JobDetail): Model {
+  const byId = new Map(run.candidates.map((c) => [c.id, c]));
+  const trialById = new Map(job.trials.map((t) => [t.id, t]));
+  const base = job.start_tps_per_gpu ?? null;
+  const finished = !ACTIVE.includes(job.status);
+  const firstB = job.trials.filter((t) => t.phase === "B" && t.started_at).map((t) => new Date(t.started_at!).getTime());
+  const phaseBStart = firstB.length ? Math.min(...firstB) : null;
+  // "verify only": the job re-checked an earlier job's best config instead of searching, so nothing is tried
+  const verify = job.trials.find((t) => t.phase === "verify");
+  const verifiedJob = verify && phaseBStart === null ? (/job #(\d+)/.exec(verify.planner_reason ?? "")?.[1] ?? "") : null;
+
+  const ok = run.candidates.filter((c) => c.validation?.ok);
+  const triedCands = run.candidates.filter((c) => c.tried_trial_id && trialById.has(c.tried_trial_id));
+  const keptCands = triedCands.filter((c) => isKept(c, trialById.get(c.tried_trial_id!), job.best));
+  const keptIds = new Set(keptCands.map((c) => c.id));
+  const keptTrial = keptCands.length ? trialById.get(keptCands[0].tried_trial_id!)! : null;
+  const keptGain = keptTrial ? gain(keptTrial.tps_per_gpu, base) : null;
+
+  const rows: Row[] = [];
+  const separators: Record<string, string> = {};
+  const attention: AgentError[] = [];
+  const note = (e?: AgentError) => {
+    if (e && e.action && !attention.some((a) => a.message === e.message)) attention.push(e);
+  };
+  const pages = run.events.filter((e) => e.kind === "page");
+  let tokens = 0;
+
+  run.events.forEach((e, i) => {
+    const key = `s${i}`;
+    if (e.kind === "model") {
+      const unknownGpu = e.gpu_known === false;
+      rows.push({ key, t: e.t, icon: unknownGpu ? ICON.warn : ICON.info, tags: unknownGpu ? ["problems"] : [],
+        text: `Model: ${e.architecture}, ${e.moe ? "MoE" : "dense"}${e.size_gb ? `, ${num(e.size_gb, 1)} GB` : ""}`,
+        result: unknownGpu ? ["warn", `${e.gpus ?? "?"} GPUs · ${e.gpu} assumed`]
+          : ["neutral", e.gpu ? `${e.gpus ?? "?"}× ${e.gpu} allowed` : `${e.gpus ?? "?"} GPUs allowed`],
+        openByDefault: unknownGpu,
+        detail: unknownGpu ? <Text size="sm">This server's GPU type is not known yet, so the agent searched
+          for {e.gpu} settings. Run <b>Test connection</b> for this server in Settings → GPU servers, and the next
+          search uses its real GPU.</Text> : undefined });
+    } else if (e.kind === "cache") {
+      rows.push({ key, t: e.t, icon: ICON.cache, tags: ["suggestions"], openByDefault: true,
+        text: `${reusedText(e)}${e.pages ? ` · ${e.pages} page${e.pages === 1 ? "" : "s"} read` : ""}`,
+        result: e.passed ? ["ok", `${e.passed} passed`] : ["neutral", "Nothing usable"],
+        detail: run.candidates.length ? <CandidateList cands={run.candidates} trialById={trialById} keptIds={keptIds} base={base} finished={finished} /> : undefined });
+    } else if (e.kind === "search" && e.source === "Model card") {
+      note(e.error);
+      const [tone, label] = CARD_RESULT[e.card_status ?? ""] ?? ["neutral", "Not read"];
+      rows.push({ key, t: e.t, icon: e.error ? ICON.warn : ICON.card, tags: e.error ? ["problems"] : [],
+        text: `${e.repo ? `Model card: ${e.repo}` : "Model card"}${e.found_by ? ` (${e.found_by})` : ""}`,
+        result: e.card_status === "read" ? ["neutral", `${e.found} page${e.found === 1 ? "" : "s"} found`] : [tone, label],
+        detail: <CardDetail step={e} /> });
+    } else if (e.kind === "search") {
+      note(e.error);
+      note(e.warning ?? undefined);
+      const problem = !!e.error || !!e.warning;
+      rows.push({ key, t: e.t, icon: problem ? ICON.warn : ICON.search, tags: problem ? ["problems"] : [],
+        text: `Search ${e.source}${e.gpu && e.source !== "LMSYS blog" ? ` (${e.gpu} reports)` : ""}${e.terms?.length ? `: ${e.terms.map((t) => `"${t}"`).join(", ")}` : ""}`,
+        result: e.error ? ["warn", "Skipped"] : ["neutral", foundText(e)],
+        detail: <SearchDetail step={e} /> });
+    } else if (e.kind === "page") {
+      tokens += e.tokens ?? 0;
+      note(e.error);
+      const cands = (e.candidate_ids ?? []).map((id) => byId.get(id)).filter((c): c is AgentCandidate => !!c);
+      const passed = cands.filter((c) => c.validation?.ok).length;
+      const rejected = cands.length - passed;
+      const issues = e.issues ?? [];
+      const label = `[${e.n}/${e.total}] ${KIND_SHORT[e.source ?? ""] ?? "Page"}${e.perf ? " (mentions speed)" : ""} · ${e.title ?? e.url}`;
+      let icon = ICON.none, result: [Tone, string] = ["neutral", "Nothing found"];
+      if (e.status === "reading") { icon = ICON.live; result = ["live", "Reading…"]; }
+      else if (e.status === "error") { icon = ICON.warn; result = ["warn", pageErrorLabel(e.error)]; }
+      else if (passed) { icon = ICON.ok; result = ["ok", `${passed} passed${issues.length ? ` · ${issues.length} issue${issues.length > 1 ? "s" : ""}` : ""}`]; }
+      else if (rejected) { icon = ICON.bad; result = ["bad", `${rejected} rejected`]; }
+      else if (issues.length) { icon = ICON.info; result = ["neutral", `${issues.length} known issue${issues.length > 1 ? "s" : ""}`]; }
+      const tags: Filter[] = [];
+      if (passed || issues.length) tags.push("suggestions");
+      if (rejected) tags.push("rejected");
+      if (e.status === "error") tags.push("problems");
+      rows.push({ key, t: e.t, icon, tags, text: label, result, openByDefault: passed > 0,
+        detail: <PageDetail step={e} cands={cands} trialById={trialById} keptIds={keptIds} base={base} finished={finished} /> });
+    } else if (e.kind === "done") {
+      const doneAt = run.finished_at ? new Date(run.finished_at).getTime() : null;
+      let timing: [Tone, string] = ["neutral", "Speed test not started"];
+      if (e.queued) {
+        if (phaseBStart !== null && doneAt !== null) timing = doneAt <= phaseBStart ? ["ok", "In time"] : ["neutral", "Late, tried at the end"];
+        else if (finished) timing = ["neutral", "No speed test"];
+      } else timing = ["neutral", "Nothing to try"];
+      rows.push({ key, t: e.t, icon: ICON.flag, tags: [],
+        text: e.note ? `Agent done: ${e.note}` : `Agent done: ${e.queued} setting${e.queued === 1 ? "" : "s"} queued for the speed test`,
+        result: timing });
+    } else if (e.kind === "failed") {
+      note(e.error);
+      rows.push({ key, t: e.t, icon: ICON.bad, tags: ["problems"], text: `Agent stopped: ${e.error?.message ?? "error"}`,
+        result: ["bad", "Failed"], detail: e.error ? <ErrorDetail error={e.error} /> : undefined, openByDefault: true });
+    } else if (e.kind === "note") {
+      rows.push({ key, t: e.t, icon: ICON.info, tags: [], text: e.text ?? e.note ?? "", result: ["neutral", "Note"] });
+    }
+  });
+
+  // speed-test rows: every agent suggestion that ran as a trial
+  const trialRows = triedCands
+    .map((c) => ({ c, t: trialById.get(c.tried_trial_id!)! }))
+    .sort((a, b) => a.t.number - b.t.number);
+  trialRows.forEach(({ c, t }, i) => {
+    const won = keptIds.has(c.id);
+    const g = gain(t.tps_per_gpu, base);
+    const at = t.started_at && run.created_at ? (new Date(t.started_at).getTime() - new Date(run.created_at).getTime()) / 1000 : null;
+    const result = trialResult(t, won, g, finished);
+    const key = `trial${t.id}`;
+    if (i === 0) separators[key] = "Speed test (Phase B)";
+    rows.push({ key, t: at, icon: won ? ICON.won : t.status === "fail" ? ICON.bad : ICON.play, tags: ["trials"], openByDefault: won,
+      text: <>Trial {t.number} · <Mono>{flagText(c.flags)}</Mono></>, result,
+      detail: <TrialDetail trial={t} won={won} base={base} finished={finished} /> });
+  });
+
+  const reading = pages.find((p) => p.status === "reading") ?? null;
+  const cacheStep = run.events.find((e) => e.kind === "cache");
+  const pagesFailed = pages.filter((p) => p.status === "error").length;
+  const pagesRead = cacheStep ? cacheStep.pages ?? 0 : pages.filter((p) => p.status === "done").length;
+  return {
+    rows, separators, attention, tokens, reading, cached: run.events.some((e) => e.kind === "cache"),
+    pagesTotal: pages.length ? Math.max(...pages.map((p) => p.total ?? 0)) : 0, pagesRead,
+    suggestions: run.candidates.length, passed: ok.length, tried: triedCands.length, kept: keptCands.length, keptGain,
+    outcome: outcome({ run, ok, triedCands, keptTrial, keptGain, phaseBStart, finished, pagesRead, pagesFailed, cacheStep, verifiedJob }),
+  };
+}
+
+function trialResult(t: Trial, won: boolean, g: number | null, finished: boolean): [Tone, string] {
+  if (t.status === "fail") return ["bad", "Failed"];
+  if (["pending", "running"].includes(t.status)) return ["live", "Running…"];
+  if (t.status !== "pass" || t.tps_per_gpu === null) return ["neutral", t.status === "skipped" ? "Skipped" : "No speed result"];
+  const pctTxt = g !== null ? `${signed(g)}, ` : "";
+  if (won) return ["ok", `${pctTxt}${finished ? "kept" : "best so far"}`];
+  return ["neutral", `${pctTxt}not kept`];
+}
+
+function outcome(args: {
+  run: AgentRun; ok: AgentCandidate[]; triedCands: AgentCandidate[]; keptTrial: Trial | null;
+  keptGain: number | null; phaseBStart: number | null; finished: boolean; pagesRead: number; pagesFailed: number;
+  cacheStep: AgentStep | undefined; verifiedJob: string | null;
+}): React.ReactNode {
+  const { run, ok, cacheStep } = args;
+  if (!cacheStep || run.status === "running" || run.status === "failed") return searchOutcome(args);
+  const reused = `${reusedText(cacheStep)}${cacheStep.pages ? ` (${cacheStep.pages} page${cacheStep.pages === 1 ? "" : "s"} read)` : ""}. `;
+  const again = " To search again now, set Recipe cache age to 0 in Settings → Recipe agent.";
+  if (!run.candidates.length) return `${reused}It found no usable server settings for this model.${again}`;
+  if (!ok.length) return `${reused}None of its ${run.candidates.length} suggestion${run.candidates.length > 1 ? "s" : ""} fit this job; the reasons are below.${again}`;
+  return <>{reused}{searchOutcome(args)}</>;
+}
+
+function searchOutcome({ run, ok, triedCands, keptTrial, keptGain, phaseBStart, finished, pagesRead, pagesFailed, verifiedJob }: {
+  run: AgentRun; ok: AgentCandidate[]; triedCands: AgentCandidate[]; keptTrial: Trial | null;
+  keptGain: number | null; phaseBStart: number | null; finished: boolean; pagesRead: number; pagesFailed: number;
+  verifiedJob: string | null;
+}): React.ReactNode {
+  if (run.status === "running") return "The agent is reading pages. Settings that pass our checks are tried in the speed test.";
+  if (run.status === "failed") return "The agent stopped early. The job runs without it.";
+  if (keptTrial) {
+    const c = triedCands.find((x) => x.tried_trial_id === keptTrial.id)!;
+    return <>An agent suggestion is in the {finished ? "final config" : "best config so far"}: <Mono>{flagText(c.flags)}</Mono>{keptGain !== null ? `, ${signed(keptGain)} vs the start config` : ""}.</>;
+  }
+  if (triedCands.length) return `${triedCands.length} agent suggestion${triedCands.length > 1 ? "s were" : " was"} tried; none beat the other settings.`;
+  if (ok.length) {
+    if (!finished) return `${ok.length} setting${ok.length > 1 ? "s" : ""} passed our checks and ${ok.length > 1 ? "are" : "is"} queued for the speed test.`;
+    if (verifiedJob !== null) {
+      const n = ok.length, they = n > 1 ? "they were" : "it was";
+      return `${n} setting${n > 1 ? "s" : ""} passed our checks, but ${they} not tried: this job only re-checked the best config of ${verifiedJob ? `job #${verifiedJob}` : "an earlier job"} (the model and setup were unchanged), so no speed search ran. To try ${n > 1 ? "them" : "it"}, submit the job with "If this model was tested before" set to Fresh search.`;
+    }
+    if (phaseBStart === null) return `${ok.length} setting${ok.length > 1 ? "s" : ""} passed our checks, but the job stopped before the speed test, so ${ok.length > 1 ? "they were" : "it was"} not tried.`;
+    return `${ok.length} setting${ok.length > 1 ? "s" : ""} passed our checks but ${ok.length > 1 ? "were" : "was"} not tried (limit per job, or the search stopped early).`;
+  }
+  if (run.candidates.length) return `All ${run.candidates.length} suggestions were rejected by our checks.`;
+  if (!pagesRead) {
+    const searches = run.events.filter((e) => e.kind === "search");
+    const failed = searches.filter((e) => e.error);
+    const pageErrors = run.events.filter((e) => e.kind === "page" && e.status === "error");
+    if (pageErrors.length) return "No page could be read, so nothing was found. Open the rows below to see why.";
+    if (searches.length && failed.length === searches.length) return `The search could not run (${failed[0].error!.message}), so nothing was found.`;
+    return "The search found no pages about this model.";
+  }
+  return `No usable server settings for this model on the ${pagesRead} page${pagesRead === 1 ? "" : "s"} read.${pagesFailed
+    ? ` ${pagesFailed} more page${pagesFailed === 1 ? "" : "s"} could not be read: see Problems below.` : ""}`;
+}
+
+/** "Reused the search from job #15, 2 days ago" */
+function reusedText(e: AgentStep): string {
+  const age = e.days !== null && e.days !== undefined ? `, ${e.days === 0 ? "today" : `${e.days} day${e.days === 1 ? "" : "s"} ago`}` : "";
+  return `Reused the search from ${e.from_job ? `job #${e.from_job}` : `agent run #${e.from_run}`}${age}`;
+}
+
+/** Short result chip for a page the LLM could not handle. */
+function pageErrorLabel(e?: AgentError | null): string {
+  const m = e?.message ?? "";
+  if (m.includes("answer length while thinking")) return "Thought too long";
+  if (m.includes("could not be read")) return "No JSON answer";
+  if (m.includes("took too long")) return "LLM timed out";
+  return m.startsWith("The LLM") || m.startsWith("Couldn't reach the LLM") ? "LLM error" : "Error";
+}
+
+const KIND_SHORT: Record<string, string> = { issue: "Issue", pr: "Pull request", blog: "Blog", card: "Model card" };
+const KIND_LONG: Record<string, string> = { issue: "GitHub issue", pr: "GitHub pull request", blog: "LMSYS blog",
+  card: "The maker's model card (Hugging Face)" };
+
+const CARD_RESULT: Record<string, [Tone, string]> = {
+  gated: ["neutral", "Gated model"], not_found: ["neutral", "No model card"], no_name: ["neutral", "Not read"],
+  error: ["warn", "Could not read"],
+};
+
+function CardDetail({ step }: { step: AgentStep }) {
+  const why: Record<string, string> = {
+    read: "The maker's own page is read first: its SGLang commands are official and go through the same checks as every other suggestion.",
+    gated: "This model's page needs a Hugging Face login (a gated model), so the card could not be read.",
+    not_found: "This model has no model card on Hugging Face.",
+    no_name: "No card was found: the job gave no Hugging Face name, no model profile names one, the model folder has no README.md, and its config.json matched no public repo. Add the Hugging Face ID on the Submit page to use it.",
+  };
+  return (
+    <div>
+      {step.error && <div className="mb-8"><ErrorDetail error={step.error} /></div>}
+      <Text size="sm" tone="muted">{why[step.card_status ?? ""] ?? ""}</Text>
+      {(step.sampling ?? []).length > 0 && (
+        <Text size="sm" tone="muted" className="mt-4">
+          Sampling advice on the card: {(step.sampling ?? []).map((a) => a.mode).join(" · ")} — shown with the accuracy results for reference, never applied.
+        </Text>
+      )}
+      {step.url && step.card_status !== "no_name" && <Link href={step.url} external className="text-sm" onClick={(ev) => ev.stopPropagation()}>Open the model card ↗</Link>}
+    </div>
+  );
+}
+
+function foundText(e: AgentStep): string {
+  const n = e.found ?? 0;
+  return n ? `${n} page${n === 1 ? "" : "s"} found` : "Nothing found";
+}
+
+/** "1 speed report, 2 issues, 1 PR" (null when there is no breakdown) */
+function breakdown(e: AgentStep): string | null {
+  if (e.issue_pages !== undefined && (e.pr_pages || e.perf_pages)) {
+    const perf = e.perf_pages ?? 0, other = e.issue_pages - perf, prs = e.pr_pages ?? 0;
+    return [perf ? `${perf} speed report${perf === 1 ? "" : "s"}` : null, other ? `${other} issue${other === 1 ? "" : "s"}` : null,
+      prs ? `${prs} pull request${prs === 1 ? "" : "s"}` : null].filter(Boolean).join(", ");
+  }
+  return null;
+}
+
+function SearchDetail({ step }: { step: AgentStep }) {
+  const queries = step.queries?.length ? step.queries : step.query ? [{ query: step.query, found: -1 }] : [];
+  return (
+    <div>
+      {step.error && <div className="mb-8"><ErrorDetail error={step.error} /></div>}
+      {step.warning && <div className="mb-8"><ErrorDetail error={step.warning} /></div>}
+      {breakdown(step) && <Text size="sm" className="mb-4">Found: {breakdown(step)}.</Text>}
+      {step.source === "GitHub issues" && !step.error && (
+        <Text size="sm" tone="muted" className="mb-4">
+          {step.gpu ? `First issues that report speed (throughput, benchmark, tok/s) on ${step.gpu}, then other issues that mention ${step.gpu} or a GPU of the same generation, then pull requests.`
+            : "Issues come first (people reporting how they ran a model); pull requests only fill the remaining places."}
+        </Text>
+      )}
+      {queries.map((q, i) => (
+        <Text size="sm" tone="muted" key={i}>
+          <Mono>{q.query}</Mono>{q.found >= 0 ? ` → ${q.found === 0 ? "nothing new" : `${q.found} new page${q.found === 1 ? "" : "s"}`}` : ""}
+        </Text>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- details
+
+function CandidateLine({ c, trialById, keptIds, base, finished }: {
+  c: AgentCandidate; trialById: Map<number, Trial>; keptIds: Set<number>; base: number | null; finished: boolean;
+}) {
+  const v = c.validation;
+  const flags = flagText(c.flags, v?.env);
+  const trial = c.tried_trial_id ? trialById.get(c.tried_trial_id) : undefined;
+  let status: React.ReactNode;
+  if (!v?.ok) status = <Text as="span" size="sm" tone="error"> · {(v?.reasons ?? []).join("; ") || "rejected"}</Text>;
+  else if (trial) {
+    const [tone, label] = trialResult(trial, keptIds.has(c.id), gain(trial.tps_per_gpu, base), finished);
+    status = <> · <Link to={`/trials/${trial.id}`} onClick={(e) => e.stopPropagation()}>trial {trial.number}</Link>: <Text as="span" size="sm" color={tone === "ok" ? "success.main" : tone === "bad" ? "error.main" : "text.secondary"}>{label}</Text></>;
+  } else if (v.result) status = <Text as="span" size="sm" tone="muted"> · not tried: {v.result}</Text>;
+  else status = finished
+    ? <Text as="span" size="sm" tone="muted"> · passed our checks, not tried in this job</Text>
+    : <Text as="span" size="sm" tone="success"> · queued for the speed test</Text>;
+  const meta = [v?.gpu === "any" ? "official, for any GPU" : v?.gpu ? `reported on ${v.gpu}` : "GPU not stated", c.sglang_version ? `SGLang ${c.sglang_version}` : null,
+    v?.reported_result ? `reported: ${v.reported_result}` : null].filter(Boolean).join(" · ");
+  return (
+    <div className="mb-8">
+      <div>
+        {v?.ok ? <CheckCircleIcon size={15} className="c-success" style={{ verticalAlign: "-3px", marginRight: 5 }} />
+          : <CancelIcon size={15} className="c-error" style={{ verticalAlign: "-3px", marginRight: 5 }} />}
+        {(c.source_url ?? "").startsWith("https://huggingface.co/") && <Badge size="sm" tone="info" variant="outline" label="Official" style={{ marginRight: 6 }} />}
+        <Mono>{flags}</Mono><CopyButton text={flags} />{status}
+      </div>
+      {v?.quote && <div className="quote text-sm">“{v.quote}”</div>}
+      {!v?.quote && v?.why && <Text size="sm" tone="muted" style={{ marginBlock: 2 }}>Why: {v.why}</Text>}
+      <Text size="xs" tone="muted">{meta}</Text>
+    </div>
+  );
+}
+
+function CandidateList(props: { cands: AgentCandidate[]; trialById: Map<number, Trial>; keptIds: Set<number>; base: number | null; finished: boolean }) {
+  const sorted = [...props.cands].sort((a, b) => Number(!!b.validation?.ok) - Number(!!a.validation?.ok));
+  return <div>{sorted.map((c) => <CandidateLine key={c.id} c={c} {...props} />)}</div>;
+}
+
+function PageDetail({ step, cands, ...rest }: {
+  step: AgentStep; cands: AgentCandidate[]; trialById: Map<number, Trial>; keptIds: Set<number>; base: number | null; finished: boolean;
+}) {
+  const meta = [KIND_LONG[step.source ?? ""] ?? "GitHub issue",
+    step.matched ? `found by "${step.matched}"${step.perf ? " with speed words" : ""}${step.match === "family" ? " (model family, may be about a related model)" : ""}` : null,
+    step.updated ? `updated ${dateTime(step.updated)}` : null,
+    step.seconds !== undefined ? `LLM took ${step.seconds < 1 ? "under 1" : num(step.seconds, 0)} s` : null,
+    step.tokens ? `${num(step.tokens / 1000, 1)}k tokens` : null].filter(Boolean).join(" · ");
+  return (
+    <div>
+      {step.status === "error" && step.error && <div className="mb-8"><ErrorDetail error={step.error} /></div>}
+      {step.status === "reading" && <Text size="sm" tone="muted" className="mb-8">Waiting for the LLM…</Text>}
+      {cands.length > 0 && <CandidateList cands={cands} {...rest} />}
+      {(step.issues ?? []).map((k) => (
+        <div key={k.error_text} className="mb-8">
+          <Badge size="sm" tone="warning" variant="outline" label="Known issue" style={{ marginRight: 8 }} />
+          <Mono>{k.error_text}</Mono>
+          {k.fix && <Text size="sm" tone="muted">Fix: {k.fix} · used to explain failed trials</Text>}
+        </div>
+      ))}
+      {(step.issues_ignored ?? []).map((k) => (
+        <div key={k.error_text} className="mb-8">
+          <Badge size="sm" variant="outline" label="Ignored" style={{ marginRight: 8 }} />
+          <Mono>{k.error_text}</Mono>
+          <Text size="sm" tone="muted">Not kept as a known issue: {k.why}, so it could explain the wrong failure.</Text>
+        </div>
+      ))}
+      {step.status === "done" && !cands.length && !(step.issues ?? []).length && !(step.issues_ignored ?? []).length && (
+        <Text size="sm" tone="muted" className="mb-8">Nothing about this model's server settings on this page.</Text>
+      )}
+      <Text size="xs" tone="muted">
+        {meta}{step.url && <> · <Link href={step.url} external onClick={(e) => e.stopPropagation()}>open page ↗</Link></>}
+      </Text>
+    </div>
+  );
+}
+
+function TrialDetail({ trial, won, base, finished }: { trial: Trial; won: boolean; base: number | null; finished: boolean }) {
+  return (
+    <Row gap={8} wrap style={{ rowGap: 4 }}>
+      <Text size="sm">
+        {trial.tps_per_gpu !== null ? `${num(trial.tps_per_gpu)} tok/s/GPU vs ${num(base)} for the start config` : trial.failure_reason ?? "No speed result yet"}
+        {trial.accuracy_delta_pp !== null ? ` · GSM8K ${ppCheck(trial.accuracy_delta_pp, trial.accuracy_mode)}` : ""}
+      </Text>
+      {won && <Badge tone="primary" label={finished ? "In final config" : "Best so far"} />}
+      <Link to={`/trials/${trial.id}`} className="text-sm" onClick={(e) => e.stopPropagation()}>open trial {trial.number} ↗</Link>
+    </Row>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Jobs/BatchUpload.tsx ===== */
+// "Upload YAML" tab of the Submit job page: check a jobs file, fill in missing base accuracy, submit all or none.
+import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Row, Table, TextField, cx } from "../../ui";
+import { CheckCircleIcon, DocumentIcon, DownloadIcon, ErrorIcon, UploadIcon } from "../../ui/icons";
+import { ApiError, post } from "../../api/client";
+import type { BatchCheck, BatchIssue, BatchRow, Job } from "../../api/jobs";
+
+const MAX_BYTES = 256 * 1024;
+
+const accError = (v: string) => {
+  if (!v.trim()) return "Enter the GSM8K base accuracy";
+  const n = Number(v);
+  return Number.isNaN(n) || n <= 0 || n > 100 ? "A number greater than 0 and up to 100" : null;
+};
+const at = (i: BatchIssue) => (i.line ? `Line ${i.line}: ` : "");
+
+export default function BatchUpload() {
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [text, setText] = useState<string | null>(null);
+  const [check, setCheck] = useState<BatchCheck | null>(null);
+  const [acc, setAcc] = useState<Record<number, string>>({});
+  const [message, setMessage] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+
+  const runCheck = useMutation({
+    mutationFn: (yaml: string) => post<BatchCheck>("/jobs/batch/check", { yaml }),
+    onSuccess: (c) => {
+      setCheck(c);
+      setAcc(Object.fromEntries(c.jobs.map((r) => [r.index, r.base_accuracy == null ? "" : String(r.base_accuracy)])));
+    },
+  });
+
+  const submit = useMutation({
+    mutationFn: () => post<Job[]>("/jobs/batch", {
+      yaml: text,
+      base_accuracy: Object.fromEntries(Object.entries(acc).filter(([, v]) => !accError(v)).map(([k, v]) => [k, Number(v)])),
+    }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["jobs"] }); navigate("/jobs"); },
+    onError: (e) => {
+      const d = e instanceof ApiError ? (e.detail as { message?: string; check?: BatchCheck } | undefined) : undefined;
+      if (d?.check) setCheck(d.check);
+      setMessage(d?.message ? `${d.message[0].toUpperCase()}${d.message.slice(1)}.` : (e as Error).message);
+    },
+  });
+
+  const load = async (file: File | undefined) => {
+    if (!file) return;
+    setMessage(null); setCheck(null); runCheck.reset(); submit.reset();
+    setFileName(file.name);
+    if (!/\.ya?ml$/i.test(file.name)) { setText(null); setMessage("Choose a .yaml or .yml file."); return; }
+    if (file.size > MAX_BYTES) { setText(null); setMessage("The file is larger than 256 KB."); return; }
+    const t = await file.text();
+    setText(t);
+    runCheck.mutate(t);
+  };
+
+  const clear = () => {
+    setFileName(null); setText(null); setCheck(null); setAcc({}); setMessage(null);
+    runCheck.reset(); submit.reset();
+    if (input.current) input.current.value = "";
+  };
+
+  // base-accuracy errors are fixed in the table; every other error must be fixed in the file
+  const otherErrors = (r: BatchRow) => r.errors.filter((e) => e.field !== "base_accuracy");
+  const rowProblems = (r: BatchRow) => {
+    const a = accError(acc[r.index] ?? "");
+    return [...(a ? [{ message: a, field: "base_accuracy", line: null }] : []), ...otherErrors(r)];
+  };
+  const rows = check?.jobs ?? [];
+  const ready = rows.filter((r) => rowProblems(r).length === 0).length;
+  const fileOk = !!check && check.file_errors.length === 0;
+  const allReady = fileOk && rows.length > 0 && ready === rows.length;
+
+  const onSubmit = () => {
+    setMessage(null);
+    if (!allReady) { setMessage("Fix the errors first. No jobs were created."); return; }
+    submit.mutate();
+  };
+
+  return (
+    <div>
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => { e.preventDefault(); setDragging(false); load(e.dataTransfer.files[0]); }}
+        className={cx("dropzone", dragging && "is-over")}>
+        <span className={cx("dropzone-icon", fileName && "is-set")}><DocumentIcon size={22} /></span>
+        <div className="grow">
+          <div className="fw-600 truncate">{fileName ?? "Drop a jobs file here"}</div>
+          <div className="text-sm muted">
+            {check ? `${rows.length} job${rows.length === 1 ? "" : "s"} · drop another file to replace it`
+              : "YAML file with one entry per model, up to 20 jobs"}
+          </div>
+        </div>
+        <input ref={input} type="file" accept=".yaml,.yml" hidden onChange={(e) => load(e.target.files?.[0])} />
+        <Button variant="outline" startIcon={<UploadIcon size={16} />} onClick={() => input.current?.click()}>Choose file</Button>
+      </div>
+      <Button size="sm" startIcon={<DownloadIcon size={15} />} href="/api/jobs/batch/sample" download className="mt-8">
+        Download sample YAML
+      </Button>
+
+      {runCheck.isPending && <Alert tone="info" className="mt-16">Checking the file…</Alert>}
+      {runCheck.isError && <Alert tone="error" className="mt-16">{(runCheck.error as Error).message}</Alert>}
+
+      {check && check.file_errors.length > 0 && (
+        <Alert tone="error" className="mt-16" title="The file can't be used yet. Fix it and upload it again.">
+          <ul>
+            {check.file_errors.map((e, i) => <li key={i}>{at(e)}{e.message}</li>)}
+          </ul>
+        </Alert>
+      )}
+
+      {fileOk && rows.length > 0 && (
+        <Alert tone={allReady ? "success" : "warning"} className="mt-16">
+          {allReady ? `All ${rows.length} jobs are ready to submit.`
+            : `${ready} of ${rows.length} jobs ready. Enter missing base accuracy in the table; fix other errors in the file and upload it again.`}
+        </Alert>
+      )}
+
+      {rows.length > 0 && (
+        <div className="panel mt-16" style={{ overflow: "hidden", background: "var(--surface)" }}>
+          <Table dense>
+            <thead>
+              <tr>
+                <th style={{ width: 36 }}>#</th>
+                <th>Model name</th>
+                <th>Model path</th>
+                <th style={{ width: 90 }}>Docker cmd</th>
+                <th style={{ width: 130 }}>Base acc. (%)</th>
+                <th style={{ width: 110 }}>Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const problems = rowProblems(r);
+                return (
+                  <tr key={r.index}>
+                    <td className="top muted">{r.index}</td>
+                    <td className="top">
+                      {r.model_name ?? <span className="faint">missing</span>}
+                      {problems.length > 0 && (
+                        <ul className="c-error text-xs" style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+                          {problems.map((e, i) => <li key={i}>{at(e)}{e.message}</li>)}
+                        </ul>
+                      )}
+                      {r.warnings.map((w, i) => (
+                        <div key={i} className="c-warning text-xs mt-4">{w}</div>
+                      ))}
+                    </td>
+                    <td className="top mono break">{r.model_path ?? "Not given"}</td>
+                    <td className="top">{r.has_docker_command ? "Yes" : "No"}</td>
+                    <td className="top">
+                      <TextField size="sm" value={acc[r.index] ?? ""} placeholder="Required" fullWidth={false}
+                        error={!!accError(acc[r.index] ?? "")}
+                        onChange={(e) => { setAcc((s) => ({ ...s, [r.index]: e.target.value })); setMessage(null); }}
+                        inputMode="decimal" aria-label={`Base accuracy for job ${r.index}`}
+                        style={{ width: 100 }} />
+                    </td>
+                    <td className="top">
+                      {problems.length === 0
+                        ? <Row gap={4} className="c-success text-sm fw-600"><CheckCircleIcon size={16} /><span>Ready</span></Row>
+                        : <Row gap={4} className="c-error text-sm fw-600"><ErrorIcon size={16} /><span>{problems.length} error{problems.length === 1 ? "" : "s"}</span></Row>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </div>
+      )}
+
+      {message && <Alert tone="error" className="mt-16">{message}</Alert>}
+      <Row gap={8} wrap className="mt-16">
+        <p className="text-sm muted grow">
+          {rows.length > 0 ? "All jobs are created together, or none are. They wait in the queue in file order; a higher priority runs first." : ""}
+        </p>
+        {fileName && <Button onClick={clear}>Clear</Button>}
+        {rows.length > 0 && (
+          <Button variant="solid" onClick={onSubmit} disabled={submit.isPending}>
+            {submit.isPending ? "Submitting…" : `Submit all (${rows.length} job${rows.length === 1 ? "" : "s"})`}
+          </Button>
+        )}
+      </Row>
+    </div>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Jobs/JobDetailPage.tsx ===== */
+import { useState } from "react";
+import { Link as RouterLink, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, Col, Grid, Link, LinkButton, Loading, Row, Segmented, Spacer,
+  Stack, Table, Tabs, Tooltip as UiTooltip, cx,
+} from "../../ui";
+import { CheckIcon, ChevronLeftIcon, CopyIcon, DownloadIcon } from "../../ui/icons";
+import {
+  CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import { ApiError, get, post } from "../../api/client";
+import type { Curves, JobDetail, Trial, ValidationReport } from "../../api/jobs";
+import AgentTab from "./AgentTab";
+import { SourceChip, StatusChip, VerdictChip } from "../../components/common/Chips";
+import JobStepper from "../../components/common/JobStepper";
+import StaleJobWarning from "../../components/common/StaleJobWarning";
+import { LiveLine } from "../../components/common/ServerLog";
+import BestSoFarChart, { bestSoFarPoints, retestOf, shortLabel } from "../../components/common/BestSoFarChart";
+import {
+  CATEGORICAL, ChartLegend, ChartTitle, NoData, TipBox, useAxis, useFirstAnimation,
+} from "../../components/common/chartKit";
+import { accPct, dateTime, goalText, GROUP_LABEL, ms, num, phaseLabel, ppCheck } from "../../utils/format";
+import { cardOf, useAgentRuns } from "../../components/agent/modelCard";
+import AccuracySampling from "./AccuracySampling";
+import { verifiedJobOf } from "../../components/common/JobStepper";
+
+const TABS = [["overview", "Overview"], ["trials", "Trials"], ["compare", "Compare"], ["agent", "Agent candidates"],
+  ["log", "Log"], ["report", "Validation report"]] as const;
+
+export default function JobDetailPage() {
+  const id = Number(useParams().id);
+  const [tab, setTab] = useState<string>("overview");
+  const [selected, setSelected] = useState<number[]>([]);
+  const qc = useQueryClient();
+  const { data: job, isLoading, error } = useQuery({
+    queryKey: ["job", id], queryFn: () => get<JobDetail>(`/jobs/${id}`),
+    refetchInterval: (q) => (q.state.data && ["queued", "preparing", "running"].includes(q.state.data.status) ? 5000 : false),
+  });
+  const cancel = useMutation({
+    mutationFn: () => post(`/jobs/${id}/cancel`),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["job", id] }); qc.invalidateQueries({ queryKey: ["jobs"] }); },
+  });
+
+  if (isLoading) return <Loading />;
+  if (error || !job) return <Alert tone="error">{(error as Error)?.message ?? "Job not found"}</Alert>;
+  const benchTrials = job.trials.filter((t) => t.tps_per_gpu !== null);
+  const sel = selected.length ? selected : defaultSelection(job);
+  const active = ["queued", "preparing", "running"].includes(job.status);
+
+  return (
+    <div>
+      <Link to="/jobs" className="row text-sm" style={{ gap: 2, display: "inline-flex" }}><ChevronLeftIcon size={16} /> Jobs</Link>
+      <Card className="mt-12">
+        <CardBody>
+          <div className="job-head">
+            <div className="grow">
+              <h2 className="title-lg">#{job.id} · {job.model_name}</h2>
+              <p className="text-sm muted mt-4" style={{ wordBreak: "break-all" }}>
+                <span className="mono">{job.model_path}</span> · base GSM8K {job.base_accuracy}% · goal {goalText(job.goal)} · {job.server_name} · image {job.image ?? "default"}
+              </p>
+              <ProfileTag job={job} />
+            </div>
+            <Row gap={8} wrap>
+              <StatusChip status={job.status} />
+              {job.verdict && <VerdictChip verdict={job.verdict} />}
+              {active && (
+                <Button size="sm" variant="outline" className="c-error" onClick={() => cancel.mutate()} disabled={cancel.isPending || job.cancel_requested}>
+                  {job.cancel_requested ? "Cancelling…" : "Cancel job"}
+                </Button>
+              )}
+            </Row>
+          </div>
+          <div className="divider" style={{ margin: "16px 0 4px" }} />
+          <JobStepper job={job} trials={job.trials} />
+          {active && (() => {
+            const now = [...job.trials].reverse().find((t) => t.status === "running");
+            return now ? (
+              <RouterLink to={`/trials/${now.id}`} style={{ color: "inherit", textDecoration: "none", display: "block" }}>
+                <LiveLine trial={now} showTrial />
+              </RouterLink>
+            ) : null;
+          })()}
+          <StaleJobWarning job={job} />
+          <VerifyNotice job={job} />
+          {job.stop_reason && !job.stop_reason.startsWith("Verify only") && (
+            <Alert tone={job.status === "alerted" || job.status === "failed" ? "error" : "info"} className="mt-8">
+              {job.failure_kind === "input" && <b>Input problem — fix the job and submit it again. </b>}
+              {job.stop_reason}
+            </Alert>
+          )}
+          {cancel.isError && <Alert tone="error" className="mt-8">{(cancel.error as Error).message}</Alert>}
+        </CardBody>
+      </Card>
+
+      <Tabs value={tab} onChange={setTab} className="mt-24" items={TABS.map(([k, l]) => ({ value: k as string, label: l }))} />
+
+      {tab === "overview" && <Overview job={job} />}
+      {tab === "trials" && <Trials job={job} selected={sel} onToggle={(n) => setSelected((s) => {
+        const base = s.length ? s : sel;
+        return base.includes(n) ? base.filter((x) => x !== n) : [...base, n];
+      })} onCompare={() => setTab("compare")} />}
+      {tab === "compare" && <Compare jobId={job.id} trials={benchTrials} selected={sel} onPick={() => setTab("trials")} />}
+      {tab === "agent" && <AgentTab job={job} />}
+      {tab === "log" && <Log job={job} />}
+      {tab === "report" && <Report jobId={job.id} />}
+    </div>
+  );
+}
+
+function defaultSelection(job: JobDetail): number[] {
+  const b = job.trials.filter((t) => t.tps_per_gpu !== null);
+  const best = job.best?.trial_number;
+  const picks = [b[0]?.number, b[Math.floor(b.length / 3)]?.number, b[Math.floor((2 * b.length) / 3)]?.number, best];
+  return [...new Set(picks.filter((x): x is number => typeof x === "number"))];
+}
+
+function Overview({ job }: { job: JobDetail }) {
+  const metric = job.goal?.metric ?? "tps_per_gpu";
+  const hasCurve = bestSoFarPoints(job.trials, metric).length > 0;
+  const label = metric === "tps_per_gpu" ? "tok/s per GPU" : `${metric.toUpperCase()} p95 (ms)`;
+  const accuracy = job.trials.filter((t) => t.phase === "A" || t.phase === "baseline");
+  const b = job.best;
+  const gain = b?.tps_per_gpu && job.start_tps_per_gpu ? ((b.tps_per_gpu / job.start_tps_per_gpu - 1) * 100).toFixed(0) : null;
+  return (
+    <Grid>
+      <Col xs={12} md={8}>
+        <Card className="h100">
+          <CardBody>
+            <ChartTitle title={`Best-so-far curve · ${label} @ ${job.goal?.concurrency ?? 64} users`}
+              sub="Each dot is one speed trial; the orange line is the record. Hover a dot for what it tried." />
+            {!hasCurve ? <NoData height={280} text={verifiedJobOf(job.trials) !== null
+                ? "Verify only — no speed search: this job re-measured an earlier job's best config (its speed is under Current best)."
+                : ["queued", "preparing", "running"].includes(job.status)
+                ? "No speed trials yet — they start after the accuracy phase."
+                : "No speed trials — the job ended before the speed search."} />
+              : <BestSoFarChart trials={job.trials} metric={metric} chosen={["done", "partial", "alerted"].includes(job.status) ? job.best?.trial_number ?? null : null} />}
+            <p className="text-xs muted mt-8">
+              The search stops when the record improves less than the plateau threshold over the last trials (Settings → Performance & stopping).
+            </p>
+          </CardBody>
+        </Card>
+      </Col>
+      <Col xs={12} md={4}>
+        <Card className="h100 best-card">
+          <CardBody>
+            <CardHeader title={!b ? "Current best" : job.verdict === "hold" ? `Fastest measured — trial ${b.trial_number} (did not pass the checks)` : `Current best — trial ${b.trial_number}`}
+              sub={startSource(job) ? <span className="text-xs">Started from {startSource(job)}</span> : undefined} />
+            {!b ? <p className="muted">Not yet — no trial passed the benchmark.</p> : (
+              <>
+                <div className="best-figure">
+                  <span className="num">{num(b.tps_per_gpu)}</span>
+                  <span className="text-sm muted"> tok/s/GPU</span>
+                  {gain && <Badge tone="success" size="sm" label={`+${gain}% vs start`} className="ml-8" />}
+                </div>
+                <dl className="kv mt-16" style={{ margin: "16px 0 0" }}>
+                  {Object.entries(b.config).map(([k, v]) => (
+                    <div key={k} className="contents"><dt className="mono">{k}</dt><dd>{String(v)}</dd></div>
+                  ))}
+                  <dt>GSM8K</dt><dd>{ppCheck(b.accuracy_delta_pp, b.accuracy_mode)}</dd>
+                  <dt>TTFT p95</dt><dd className="num">{ms(b.ttft_p95_ms)}</dd>
+                  <dt>TPOT p95</dt><dd className="num">{ms(b.tpot_p95_ms)}</dd>
+                </dl>
+              </>
+            )}
+          </CardBody>
+        </Card>
+      </Col>
+      {(job.accuracy_by_sampling ?? []).some((r) => r.this_job) && <Col xs={12}><AccuracySampling job={job} /></Col>}
+      <Col xs={12}>
+        <Card>
+          <CardBody>
+            <CardHeader title="Accuracy loop (Phase A)" />
+            {accuracy.length === 0 ? <p className="muted">{["queued", "preparing", "running"].includes(job.status) ? "Not started yet." : "Did not run — the job ended before the accuracy checks."}</p> : (
+              <Table dense>
+                <thead><tr><th>#</th><th>Change and reason</th><th className="right">GSM8K</th><th className="right">vs base</th><th>Result</th></tr></thead>
+                <tbody>
+                  {accuracy.map((t) => (
+                    <tr key={t.id}>
+                      <td className="muted num">{t.number}</td><td>{t.planner_reason}</td>
+                      <td className="right nowrap num fw-600">{accPct(t.accuracy)}</td>
+                      <td className="right nowrap num">{ppCheck(t.accuracy_delta_pp, t.accuracy_mode)}</td><td><StatusChip status={t.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </CardBody>
+        </Card>
+      </Col>
+    </Grid>
+  );
+}
+
+const ACCURACY_PHASES = ["baseline", "A", "verify", "fallback"];
+
+/** Which filter a trial belongs to: accuracy steps, one filter per speed-search group, re-tests and stability. */
+function filterOf(t: Trial): string {
+  if (ACCURACY_PHASES.includes(t.phase)) return "accuracy";
+  if (t.phase === "retest" || t.phase === "stability") return "final";
+  const g = t.search_group ?? "";
+  return g.startsWith("speculative") ? "speculative" : g || "other";
+}
+
+const FILTER_LABEL: Record<string, string> = { all: "All", accuracy: "Accuracy", final: "Re-tests & stability",
+  agent: "Agent ideas", other: "Other", ...GROUP_LABEL };
+
+function Trials({ job, selected, onToggle, onCompare }: { job: JobDetail; selected: number[]; onToggle: (n: number) => void; onCompare: () => void }) {
+  const [group, setGroup] = useState("all");
+  // only the filters this job has trials for, in the order the job runs them
+  const present = [...new Set(job.trials.map(filterOf))];
+  const filters = ["all", ...present.filter((f) => f !== "final"), ...(job.trials.some((t) => t.source === "agent") ? ["agent"] : []),
+    ...(present.includes("final") ? ["final"] : [])];
+  const rows = job.trials.filter((t) => group === "all" || (group === "agent" ? t.source === "agent" : filterOf(t) === group));
+  return (
+    <div>
+      <Row gap={10} wrap className="mb-12" style={{ rowGap: 10 }}>
+        <Segmented size="sm" value={group} onChange={setGroup} items={filters.map((g) => ({ value: g, label: FILTER_LABEL[g] ?? g }))} />
+        <Spacer />
+        <span className="text-sm muted">{selected.length} selected</span>
+        <Button size="sm" variant="solid" onClick={onCompare} disabled={selected.length < 1}>Compare selected</Button>
+      </Row>
+      <Card>
+        <Table dense>
+          <thead>
+            <tr>
+              <th style={{ width: 40 }} /><th>#</th><th>Phase</th><th>Change and reason</th>
+              <th>Source</th><th className="right">GSM8K vs base</th><th className="right">tok/s/GPU</th>
+              <th className="right">TTFT p95</th><th className="right">TPOT p95</th><th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t) => {
+              const isBest = job.best?.trial_number === t.number;
+              return (
+                <tr key={t.id} className={cx(isBest && "is-selected")}>
+                  <td>
+                    <Checkbox checked={selected.includes(t.number)} disabled={t.tps_per_gpu === null}
+                      onChange={() => onToggle(t.number)} aria-label={`select trial ${t.number}`} />
+                  </td>
+                  <td><Link to={`/trials/${t.id}`} className="num">{t.number}</Link></td>
+                  <td className="nowrap">{phaseLabel(t.phase)}{isBest && <Badge size="sm" tone="primary" label="best" className="ml-8" />}</td>
+                  <td style={{ minWidth: 260 }}>{t.planner_reason}</td>
+                  <td><SourceChip source={t.source} /></td>
+                  <td className="right nowrap num">{ppCheck(t.accuracy_delta_pp, t.accuracy_mode)}</td>
+                  <td className="right num fw-600">{num(t.tps_per_gpu)}</td>
+                  <td className="right nowrap num">{ms(t.ttft_p95_ms)}</td>
+                  <td className="right nowrap num">{t.tpot_p95_ms !== null ? `${t.tpot_p95_ms} ms` : "—"}</td>
+                  <td><StatusChip status={t.status} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </Table>
+      </Card>
+    </div>
+  );
+}
+
+function Compare({ jobId, trials, selected, onPick }: { jobId: number; trials: Trial[]; selected: number[]; onPick: () => void }) {
+  const { data } = useQuery({ queryKey: ["curves", jobId], queryFn: () => get<Curves>(`/jobs/${jobId}/curves`) });
+  const chosen = (data?.trials ?? []).filter((c) => selected.includes(c.number));
+  const concs = [1, 16, 64, 256];
+  const rows = (key: "tps_per_gpu" | "ttft_p95_ms") => concs.map((c) => ({
+    c: `c${c}`, ...Object.fromEntries(chosen.map((t) => [`#${t.number}`, t.points.find((p) => p.concurrency === c)?.[key] ?? null])),
+  }));
+  const cfgs = trials.filter((t) => selected.includes(t.number));
+  const keys = [...new Set(cfgs.flatMap((t) => Object.keys(t.config)))].sort();
+  const differs = keys.filter((k) => new Set(cfgs.map((t) => JSON.stringify(t.config[k] ?? null))).size > 1);
+  const ax = useAxis();
+  const animate = useFirstAnimation();
+  /** "re-test of #2" for confirm re-runs (same settings as the original), else what the trial tried */
+  const what = (n: number) => {
+    const t = trials.find((x) => x.number === n);
+    if (!t) return "";
+    const of = retestOf(t);
+    return of !== null ? `re-test of #${of}` : shortLabel(t);
+  };
+
+  return (
+    <div>
+      <Alert tone="info" className="mb-16">
+        Comparing {chosen.length} trial(s). Tick trials in the <LinkButton onClick={onPick}>Trials</LinkButton> tab to change the selection.
+        {cfgs.some((t) => retestOf(t) !== null) && " A re-test is the same config launched a second time, so its settings match the original."}
+      </Alert>
+      <Grid>
+        {([["tps_per_gpu", "Throughput", "tok/s per GPU — higher is better"], ["ttft_p95_ms", "Time to first token (p95)", "ms — lower is better"]] as const).map(([k, title, sub]) => (
+          <Col xs={12} md={6} key={k}>
+            <Card className="h100"><CardBody>
+              <ChartTitle title={title} sub={`${sub}, by number of users`} />
+              <ChartLegend items={chosen.map((t, i) => ({ label: `#${t.number} ${what(t.number)}`, color: CATEGORICAL[i % CATEGORICAL.length] }))} />
+              <ResponsiveContainer width="100%" height={240}>
+                <LineChart data={rows(k)} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
+                  <CartesianGrid {...ax.grid} />
+                  <XAxis dataKey="c" tick={ax.tick} axisLine={false} tickLine={false} />
+                  <YAxis tick={ax.tick} axisLine={false} tickLine={false} width={56} tickFormatter={(v: number) => num(v)} />
+                  <Tooltip cursor={{ stroke: ax.c.grid }} content={({ active, payload, label }) => (active && payload?.length ? (
+                    <TipBox title={`${String(label).slice(1)} users at once`} lines={payload.map((p) =>
+                      `${p.dataKey} ${what(Number(String(p.dataKey).slice(1)))}: ${num(p.value as number)}${k === "ttft_p95_ms" ? " ms" : " tok/s per GPU"}`)} />
+                  ) : null)} />
+                  {chosen.map((t, i) => <Line isAnimationActive={animate} animationDuration={700} key={t.trial_id} type="monotone"
+                    dataKey={`#${t.number}`} stroke={CATEGORICAL[i % CATEGORICAL.length]} strokeWidth={2} connectNulls
+                    dot={{ r: 4, fill: CATEGORICAL[i % CATEGORICAL.length], stroke: ax.c.surface, strokeWidth: 2 }} />)}
+                </LineChart>
+              </ResponsiveContainer>
+            </CardBody></Card>
+          </Col>
+        ))}
+        <Col xs={12}>
+          <Card><CardBody>
+            <CardHeader title="What differs" />
+            <Table dense>
+              <thead><tr><th>Setting</th>{cfgs.map((t) => <th key={t.id}>#{t.number}</th>)}</tr></thead>
+              <tbody>
+                <tr><td className="fw-600">What it was</td>{cfgs.map((t) => <td key={t.id}>{what(t.number)}</td>)}</tr>
+                {differs.map((k) => (
+                  <tr key={k}><td className="mono">{k}</td>{cfgs.map((t) => <td key={t.id}>{t.config[k] === undefined ? "—" : String(t.config[k])}</td>)}</tr>
+                ))}
+                <tr><td className="fw-600">tok/s/GPU</td>{cfgs.map((t) => <td key={t.id} className="fw-700 num">{num(t.tps_per_gpu)}</td>)}</tr>
+                <tr><td>GSM8K</td>{cfgs.map((t) => <td key={t.id} className="num">{ppCheck(t.accuracy_delta_pp, t.accuracy_mode)}</td>)}</tr>
+              </tbody>
+            </Table>
+          </CardBody></Card>
+        </Col>
+      </Grid>
+    </div>
+  );
+}
+
+function Log({ job }: { job: JobDetail }) {
+  const lines = job.trials.map((t) =>
+    `${t.started_at ? dateTime(t.started_at) : "—"}  trial ${String(t.number).padStart(2)}  [${t.phase}${t.search_group ? `/${t.search_group}` : ""}]  ${t.status.toUpperCase().padEnd(7)}  ${t.planner_reason ?? ""}${t.tps_per_gpu ? `  → ${num(t.tps_per_gpu)} tok/s/GPU` : ""}${t.accuracy_delta_pp !== null ? `  ${t.phase === "stability" ? "final full GSM8K" : "GSM8K"} ${ppCheck(t.accuracy_delta_pp, t.accuracy_mode)}` : ""}${t.status === "fail" && t.failure_reason ? `\n${" ".repeat(20)}why: ${t.failure_reason}` : ""}`);
+  return (
+    <Card><CardBody>
+      <CardHeader title="Planner log" />
+      <pre className="codebox dark" style={{ whiteSpace: "pre", overflowX: "auto" }}>
+        {lines.length ? lines.join("\n") : "No trials yet."}
+        {job.stop_reason ? `\n\nStop: ${job.stop_reason}` : ""}
+      </pre>
+      <p className="text-sm muted mt-8">Full server logs per trial are on the trial pages.</p>
+    </CardBody></Card>
+  );
+}
+
+const SECTION_TITLES: Record<string, string> = {
+  model_overview: "1. Model overview", serving_recipe: "2. Serving recipe", performance: "3. Performance",
+  accuracy: "4. Accuracy", tooling: "5. Tooling", stability: "6. Stability record", verdict: "7. Verdict",
+};
+
+/** pairs: show table rows as label / value lines (narrow cards, e.g. the accuracy section) instead of a wide table */
+function SectionBody({ value, pairs = false }: { value: unknown; pairs?: boolean }) {
+  if (Array.isArray(value)) {
+    if (pairs && value.length && typeof value[0] === "object") {
+      return (
+        <Stack gap={10}>
+          {value.map((r, i) => <SectionBody key={i} value={r} />)}
+        </Stack>
+      );
+    }
+    if (value.length && typeof value[0] === "object") {
+      const keys = Object.keys(value[0] as object);
+      return (
+        <Table dense>
+          <thead><tr>{keys.map((k) => <th key={k}>{k}</th>)}</tr></thead>
+          <tbody>{value.map((r, i) => <tr key={i}>{keys.map((k) => <td key={k}>{String((r as Record<string, unknown>)[k] ?? "")}</td>)}</tr>)}</tbody>
+        </Table>
+      );
+    }
+    return <ul className="text-sm">{value.map((x, i) => <li key={i}>{String(x)}</li>)}</ul>;
+  }
+  if (value && typeof value === "object") {
+    return (
+      <dl className="kv" style={{ margin: 0, gridTemplateColumns: "minmax(110px, max-content) minmax(0, 1fr)" }}>
+        {Object.entries(value as Record<string, unknown>).map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt>{k}</dt>
+            <dd>{typeof v === "object" && v !== null ? <SectionBody value={v} pairs={pairs} /> : String(v)}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+  return <p className="text-sm">{String(value)}</p>;
+}
+
+// Verdict reasons that only say something went well: listed after the problems, in a quieter colour.
+const GOOD_REASONS = new Set(["Accuracy within the tolerance", "Stability test passed", "All tooling checks passed"]);
+
+function VerdictReasons({ reasons, verdict }: { reasons: string[]; verdict: string | null }) {
+  const ordered = [...reasons.filter((r) => !GOOD_REASONS.has(r)), ...reasons.filter((r) => GOOD_REASONS.has(r))];
+  return (
+    <Alert tone={verdict === "release" ? "success" : verdict === "hold" ? "error" : "warning"} className="mb-16">
+      <ul>
+        {ordered.map((r, i) => (
+          <li key={i} className={GOOD_REASONS.has(r) ? "muted" : undefined}>{r}</li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
+const PROFILE_HELP: Record<string, string> = {
+  approved: "Settings for this exact model, verified on this server.",
+  researched: "Settings for this exact model from public sources; not yet verified on this server.",
+  family: "Same model family, different model: only the family-wide parts (parsers, required flags, never-change list) are used.",
+};
+
+/** A job that only re-checks an earlier job's best config says so plainly, with what was skipped and how to
+ *  run a full search instead. */
+function VerifyNotice({ job }: { job: JobDetail }) {
+  const n = verifiedJobOf(job.trials);
+  if (n === null) return null;
+  const earlier = n ? <Link to={`/jobs/${n}`}>job #{n}</Link> : "an earlier job";
+  const done = ["done", "partial"].includes(job.status);
+  return (
+    <Alert tone="info" className="mt-8">
+      <b>Verify only.</b> This model and setup were already tested in {earlier}, so this job {done ? "re-checked" : "re-checks"} that
+      job's best config — one full GSM8K and speed test, then the stability test — instead of searching again.
+      Phase A, Phase B and the re-tests are skipped, and the recipe agent's ideas are not tried.
+      To search again, submit the job with <i>If this model was tested before</i> set to <b>Fresh search</b>.
+    </Alert>
+  );
+}
+
+/** Where the job's starting config came from: the baseline trial's reason, or the verified job. */
+function startSource(job: JobDetail): string | null {
+  const n = verifiedJobOf(job.trials);
+  if (n !== null) return `the best config of ${n ? `job #${n}` : "an earlier job"} (verify only)`;
+  // the first trial on the starting config names where it came from ("Starting config — SGLang cookbook: …")
+  for (const t of job.trials) {
+    const r = t.planner_reason ?? "";
+    const m = /^Starting config — (.*?)(?: — |$)/.exec(r) ?? /— starting config: (.*?)(?: — |$)/.exec(r);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** "Model card ↗" next to the profile, when the recipe agent found the maker's page for this model. */
+function ModelCardLink({ jobId }: { jobId: number }) {
+  const card = cardOf(useAgentRuns(jobId).data);
+  if (!card?.url || !["read", "gated"].includes(card.card_status ?? "")) return null;
+  return (
+    <UiTooltip title={card.card_status === "gated" ? "The maker's page on Hugging Face (needs a login to read)" : "The maker's page on Hugging Face, read by the recipe agent"}>
+      <Link href={card.url} external className="text-sm">Model card ↗</Link>
+    </UiTooltip>
+  );
+}
+
+function ProfileTag({ job }: { job: JobDetail }) {
+  const status = job.profile_status ?? "";
+  const label = !job.profile_name
+    ? job.status === "queued" ? "chosen when the job starts" : "none — generic settings"
+    : status === "family" ? `${job.profile_name} — family only`
+    : `${job.profile_name} v${job.profile_version ?? 1} — ${status === "approved" ? "verified" : "not yet verified"}`;
+  const color = !job.profile_name ? "neutral" : status === "approved" ? "success" : status === "family" ? "info" : "warning";
+  const help = !job.profile_name
+    ? job.status === "queued" ? "The model profile is picked when the job starts." : "No profile fits this model: generic settings are used."
+    : PROFILE_HELP[status] ?? "";
+  return (
+    <Row gap={8} wrap className="mt-8">
+      <span className="text-sm muted">Model profile</span>
+      <UiTooltip title={help}>
+        <Badge variant="outline" tone={color} label={label} />
+      </UiTooltip>
+      <ModelCardLink jobId={job.id} />
+    </Row>
+  );
+}
+
+function Report({ jobId }: { jobId: number }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["vreport", jobId], queryFn: () => get<ValidationReport>(`/jobs/${jobId}/validation-report`), retry: false,
+  });
+  if (isLoading) return <Loading />;
+  if (error) return <Alert tone="info">{error instanceof ApiError && error.status === 404 ? error.message : (error as Error).message}</Alert>;
+  if (!data) return null;
+  const dl = (f: string) => `/api/jobs/${jobId}/validation-report/download?format=${f}`;
+  return (
+    <div>
+      <Row gap={10} wrap className="mb-16" style={{ rowGap: 10 }}>
+        <VerdictChip verdict={data.verdict} />
+        <span className="text-sm muted">Validation report v{data.version} · {dateTime(data.created_at)}</span>
+        <Spacer />
+        {["md", "xlsx", "json"].map((f, i) => <Button key={f} size="sm" variant="outline" href={dl(f)}
+          startIcon={i === 0 ? <DownloadIcon size={14} /> : undefined}>{f === "md" ? "Markdown" : f === "xlsx" ? "Excel" : "JSON"}</Button>)}
+      </Row>
+      {data.verdict_reasons?.length ? <VerdictReasons reasons={data.verdict_reasons} verdict={data.verdict} /> : null}
+      <Grid>
+        {Object.entries(SECTION_TITLES).filter(([k]) => k in data.sections).map(([k, title]) => (
+          <Col xs={12} md={k === "serving_recipe" ? 12 : 6} key={k}>
+            <Card className="h100"><CardBody>
+              <CardHeader title={title} />
+              <SectionBody value={data.sections[k]} pairs={k === "accuracy"} />
+            </CardBody></Card>
+          </Col>
+        ))}
+        {data.final_command && (
+          <Col xs={12}>
+            <Card><CardBody>
+              <CardHeader title="Proposed deployment command" right={<CopyButton text={data.final_command} />} />
+              <pre className="codebox dark" style={{ wordBreak: "break-all" }}>{data.final_command}</pre>
+              <p className="text-xs muted mt-8">
+                The validated configuration, exactly as tested, without the test-only parts (trial folder, datasets, labels).
+                Check the container name, port and GPU numbers for the server you deploy on.
+              </p>
+            </CardBody></Card>
+          </Col>
+        )}
+      </Grid>
+    </div>
+  );
+}
+
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button size="sm" variant="outline" startIcon={copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} onClick={() => {
+      navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+    }}>{copied ? "Copied" : "Copy"}</Button>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Jobs/JobsPage.tsx ===== */
+import {
+  AddCircleIcon, BoltIcon, CancelIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, ErrorIcon, GaugeIcon, HistoryIcon, ListIcon,
+  PlayCircleIcon, SearchIcon, ServerIcon, WarningIcon,
+} from "../../ui/icons";
+import { useMemo, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Badge, Button, Card, cx, Empty, Loading, Spacer } from "../../ui";
+import { get } from "../../api/client";
+import type { Job } from "../../api/jobs";
+import { StatusChip, VerdictChip } from "../../components/common/Chips";
+import { isStale } from "../../components/common/StaleJobWarning";
+import { dateTime, duration, goalText, num } from "../../utils/format";
+
+// Same groups as the server's ?status= filter (backend: jobs.py list_jobs).
+const GROUPS: Record<string, string[] | null> = {
+  all: null, active: ["queued", "preparing", "running"], done: ["done", "partial"], attention: ["failed", "alerted"],
+};
+const FILTERS: { key: string; label: string; cls: string; icon: ReactNode }[] = [
+  { key: "all", label: "All jobs", cls: "", icon: <ListIcon size={19} /> },
+  { key: "active", label: "Running & queued", cls: "run", icon: <PlayCircleIcon size={19} /> },
+  { key: "done", label: "Done", cls: "ok", icon: <CheckCircleIcon size={19} /> },
+  { key: "attention", label: "Needs attention", cls: "bad", icon: <WarningIcon size={19} /> },
+];
+
+/** Row colour and icon for each job status. */
+const LOOK: Record<string, [string, ReactNode]> = {
+  running: ["run", <BoltIcon size={18} />], preparing: ["run", <BoltIcon size={18} />], queued: ["wait", <ClockIcon size={18} />],
+  done: ["ok", <CheckCircleIcon size={18} />], partial: ["warn", <WarningIcon size={18} />],
+  failed: ["bad", <ErrorIcon size={18} />], alerted: ["bad", <ErrorIcon size={18} />], cancelled: ["off", <CancelIcon size={18} />],
+};
+
+export default function JobsPage() {
+  const [filter, setFilter] = useState<string>("all");
+  const [q, setQ] = useState("");
+  const navigate = useNavigate();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["jobs", filter], queryFn: () => get<Job[]>(`/jobs?status=${filter}`), refetchInterval: 10_000,
+  });
+  // counts for the tiles come from the full list (the same cached query the dashboard and menu use)
+  const { data: all } = useQuery({ queryKey: ["jobs", "all"], queryFn: () => get<Job[]>("/jobs?status=all"), refetchInterval: 10_000 });
+  const count = (k: string) => (all ? all.filter((j) => !GROUPS[k] || GROUPS[k]!.includes(j.status)).length : null);
+
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (!data || !t) return data;
+    return data.filter((j) => [String(j.id), j.model_name, j.model_path, j.server_name ?? "", j.status]
+      .some((v) => (v ?? "").toLowerCase().includes(t)));
+  }, [data, q]);
+
+  return (
+    <div>
+      <div className="jt-stats" role="radiogroup" aria-label="Filter jobs">
+        {FILTERS.map((f) => (
+          <button key={f.key} type="button" role="radio" aria-checked={filter === f.key}
+            className={cx("jt-stat", f.cls, filter === f.key && "on")} onClick={() => setFilter(f.key)}>
+            <span className="jt-stat-ico">{f.icon}</span>
+            <span><b>{count(f.key) ?? "—"}</b><small>{f.label}</small></span>
+          </button>
+        ))}
+      </div>
+
+      <Card className="jl-card">
+        <div className="jl-bar">
+          <label className="jl-search">
+            <SearchIcon size={16} />
+            <input className="input input-sm" placeholder="Search model, path, server or #id" value={q}
+              onChange={(e) => setQ(e.target.value)} aria-label="Search jobs" />
+          </label>
+          {shown && <span className="jl-count"><b>{shown.length}</b> {shown.length === 1 ? "job" : "jobs"}</span>}
+          <Spacer />
+          <Button variant="solid" to="/submit" startIcon={<AddCircleIcon size={16} />}>Submit job</Button>
+        </div>
+        {isLoading && <Loading />}
+        {error && <div className="p-16"><Alert tone="error">{(error as Error).message}</Alert></div>}
+        {shown && shown.length === 0 && (
+          <div className="p-16"><Empty>{q ? "No jobs match your search." : "No jobs here yet."}</Empty></div>
+        )}
+        {shown && shown.length > 0 && (
+          <ul className="jl-list">
+            {shown.map((j, i) => {
+              const [cls, icon] = LOOK[j.status] ?? ["off", <HistoryIcon size={18} />];
+              const open = () => navigate(`/jobs/${j.id}`);
+              return (
+                <li key={j.id} className={cx("jl-row", cls)} style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}
+                  role="link" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
+                  <span className="jl-ico">{icon}</span>
+                  <div className="jl-main">
+                    <div className="jl-top">
+                      <span className="jl-name" title={j.model_name}>{j.model_name}</span>
+                      <span className="jl-id">#{j.id}</span>
+                      {isStale(j) && <Badge tone="warning" variant="outline" size="sm" label="no sign of life" />}
+                      {j.failure_kind === "input" && <Badge tone="error" variant="outline" size="sm" label="input problem"
+                        title="What was submitted is wrong (e.g. the model folder) — fix the job and submit it again" />}
+                    </div>
+                    <div className="jl-path" title={j.model_path}>{j.model_path}</div>
+                    <div className="jl-meta">
+                      <span><GaugeIcon size={14} />Goal <b>{goalText(j.goal)}</b></span>
+                      <span><ServerIcon size={14} />{j.server_name ?? "—"}</span>
+                      <span><ClockIcon size={14} />{dateTime(j.created_at)}</span>
+                      {j.started_at && <span><HistoryIcon size={14} />{duration(j.started_at, j.finished_at)}</span>}
+                      {j.phase && <span className="jl-phase" title={j.stop_reason ? `${j.phase} — ${j.stop_reason}` : j.phase}>{j.phase}</span>}
+                    </div>
+                  </div>
+                  <div className="jl-side">
+                    <div className={cx("jl-best", j.best && j.verdict !== "hold" && "has", j.verdict === "hold" && "is-hold")}
+                      title={j.verdict === "hold" ? "The job ended on Hold: its fastest config did not pass the checks" : undefined}>
+                      <b>{j.verdict === "hold" ? "none passed" : j.best ? num(j.best.tps_per_gpu) : "—"}</b>
+                      <small>best tok/s/GPU</small>
+                    </div>
+                    <div className="jl-chips">
+                      <StatusChip status={j.status} />
+                      {j.verdict && <VerdictChip verdict={j.verdict} />}
+                    </div>
+                    <ChevronRightIcon size={18} className="jl-go" />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Settings/ServersPanel.tsx ===== */
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Badge, Button, Card, CardBody, Col, Grid, Loading, Radio, Row, Select, Spacer, Spinner, Table, TextField } from "../../ui";
+import { ServerIcon } from "../../ui/icons";
+import { get, post, put } from "../../api/client";
+import type { AllSettings, Server, ServerFields, SettingsSection, Task } from "../../api/types";
+import { dateTime, serverLabel } from "../../utils/format";
+
+const EMPTY: ServerFields = {
+  name: "", host: "", ssh_port: 22, ssh_user: "evalsvc", ssh_key_name: "id_ed25519", role: "test",
+  allowed_gpus: "0-7", port_range: "30000-30100", metrics_port: 9400, work_folder: "/data/model-eval",
+  grafana_url: "", default_image: null, image_map: {}, enabled: true,
+};
+
+function pick(s: Server): ServerFields {
+  const { id: _id, last_check: _lc, last_check_at: _la, ...fields } = s;
+  return { ...fields, grafana_url: fields.grafana_url ?? "", image_map: fields.image_map ?? {} };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function CheckSummary({ server }: { server: Server }) {
+  const c = server.last_check;
+  if (!c) return <Alert tone="info">Not checked yet — click “Test connection”.</Alert>;
+  return (
+    <Alert tone={c.ok ? "success" : "warning"}>
+      <div>
+        Last check {server.last_check_at ? dateTime(server.last_check_at) : ""} ·{" "}
+        {c.gpu_count} GPUs{c.gpu_memory_gb ? ` (${c.gpu_memory_gb} GB each)` : ""} · driver {c.driver ?? "?"} · CUDA {c.cuda ?? "?"} ·
+        Docker {c.docker_version ?? "not available"}
+        {c.disk ? ` · disk ${c.disk.free_tb} TB free of ${c.disk.total_tb} TB` : ""} · {c.busy_gpus.length} GPUs busy
+      </div>
+      {c.errors.map((e) => <div key={e}>⚠ {e}</div>)}
+    </Alert>
+  );
+}
+
+function ServerCard({ server, onSaved }: { server?: Server; onSaved: () => void }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState<ServerFields>(server ? pick(server) : EMPTY);
+  useEffect(() => { if (server) setForm(pick(server)); }, [server]);
+  const set = <K extends keyof ServerFields>(k: K, v: ServerFields[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { ...form, grafana_url: form.grafana_url || null, ssh_port: Number(form.ssh_port), metrics_port: Number(form.metrics_port) };
+      return server ? put<Server>(`/settings/servers/${server.id}`, body) : post<Server>("/settings/servers", body);
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["servers"] }); onSaved(); },
+  });
+
+  const test = useMutation({
+    mutationFn: async () => {
+      let task = await post<Task>(`/settings/servers/${server!.id}/test`);
+      for (let i = 0; i < 60 && (task.status === "queued" || task.status === "running"); i++) {
+        await sleep(1500);
+        task = await get<Task>(`/tasks/${task.id}`);
+      }
+      if (task.status === "failed") throw new Error(task.error ?? "check failed");
+      if (task.status !== "done") throw new Error("No answer from the worker — is the worker container running?");
+      return task;
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["servers"] }),
+  });
+
+  const images = (server?.last_check?.images ?? []).filter((i) => i.sglang);
+  const fields: [keyof ServerFields, string, string?][] = [
+    ["name", "Name"], ["host", "Host / IP"], ["ssh_port", "SSH port"], ["ssh_user", "SSH user"],
+    ["ssh_key_name", "SSH key file name", "File inside the worker's key folder"], ["allowed_gpus", "Allowed GPUs", "GPUs jobs may use, e.g. 0-7 or 0,1 — the utilization metric counts only these"],
+    ["port_range", "SGLang port range", "Ports Prometheus already scrapes"], ["metrics_port", "Metrics port"],
+    ["work_folder", "Work folder", "Only place cleanup may touch"], ["grafana_url", "Grafana dashboard link"],
+  ];
+
+  return (
+    <Card className="mb-16">
+      <CardBody>
+        <Row gap={10} wrap className="mb-16">
+          <span className="feature-icon"><ServerIcon size={18} /></span>
+          <div className="title">{server ? serverLabel(server) : "New GPU server"}</div>
+          {server && <Badge variant="outline" label={server.role} />}
+          {server?.last_check && <Badge tone={server.last_check.ok ? "success" : "warning"} label={server.last_check.ok ? "Healthy" : "Needs attention"} />}
+          <Spacer />
+          {server && (
+            <Button variant="outline" onClick={() => test.mutate()} disabled={test.isPending}
+              startIcon={test.isPending ? <Spinner size={14} /> : undefined}>
+              {test.isPending ? "Testing…" : "Test connection"}
+            </Button>
+          )}
+        </Row>
+        {server && <div className="mb-16"><CheckSummary server={server} /></div>}
+        {test.isError && <Alert tone="error" className="mb-16">{(test.error as Error).message}</Alert>}
+
+        <Grid gap={18}>
+          {fields.map(([k, label, hint]) => (
+            <Col xs={12} sm={6} md={4} key={k}>
+              <TextField label={label} value={String((form[k] as string | number | null) ?? "")} helperText={hint}
+                onChange={(e) => set(k, e.target.value as never)} />
+            </Col>
+          ))}
+          <Col xs={12} sm={6} md={4}>
+            <Select label="Role" value={form.role} onChange={(e) => set("role", e.target.value as ServerFields["role"])}
+              options={[
+                { value: "test", label: "Test (jobs may run)" },
+                { value: "production", label: "Production (never deploy)" },
+                { value: "disabled", label: "Disabled" },
+              ]} />
+          </Col>
+        </Grid>
+
+        {server && (
+          <>
+            <div className="subtitle mt-24 mb-8">SGLang images on this server</div>
+            {images.length === 0 ? (
+              <p className="text-sm muted">Run “Test connection” to list the images.</p>
+            ) : (
+              <div className="panel" style={{ overflow: "hidden" }}>
+                <Table dense>
+                  <thead><tr><th style={{ width: 70 }}>Default</th><th>Image</th><th>Size</th><th>Use for model family</th></tr></thead>
+                  <tbody>
+                    {images.map((img) => {
+                      const family = Object.entries(form.image_map ?? {}).find(([, t]) => t === img.tag)?.[0] ?? "";
+                      return (
+                        <tr key={img.tag}>
+                          <td><Radio checked={form.default_image === img.tag} onChange={() => set("default_image", img.tag)} aria-label={`default image ${img.tag}`} /></td>
+                          <td className="mono">{img.tag}</td>
+                          <td className="muted">{img.size}</td>
+                          <td style={{ minWidth: 160 }}>
+                            <TextField size="sm" placeholder="e.g. glm" value={family} onChange={(e) => {
+                              const map = Object.fromEntries(Object.entries(form.image_map ?? {}).filter(([, t]) => t !== img.tag));
+                              if (e.target.value.trim()) map[e.target.value.trim().toLowerCase()] = img.tag;
+                              set("image_map", map);
+                            }} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              </div>
+            )}
+            {images.length > 0 && (
+              <p className="text-xs muted mt-8">
+                “Use for model family”: a job whose model type or architecture contains this name (e.g. glm) runs on
+                this image, unless the job picks an image or its Docker command names one.
+              </p>
+            )}
+          </>
+        )}
+
+        {save.isError && <Alert tone="error" className="mt-16">{(save.error as Error).message}</Alert>}
+        <div className="divider" style={{ marginTop: 24 }} />
+        <Button variant="solid" onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? "Saving…" : server ? "Save changes" : "Add server"}</Button>
+      </CardBody>
+    </Card>
+  );
+}
+
+const CHECK_MINUTES = [2, 4, 6, 8, 10];
+
+function AutoCheckInterval() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["settings"], queryFn: () => get<AllSettings>("/settings") });
+  const current = Number(data?.server_checks?.check_every_minutes ?? 2);
+  const save = useMutation({
+    mutationFn: (minutes: number) => put<SettingsSection>("/settings/server_checks", { check_every_minutes: minutes }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
+  });
+  return (
+    <Card className="mb-16"><CardBody>
+      <Row gap={20} wrap align="flex-end">
+        <Select label="Check servers automatically every" value={String(current)} style={{ width: 260 }} fullWidth={false}
+          disabled={save.isPending} onChange={(e) => save.mutate(Number(e.target.value))}
+          options={CHECK_MINUTES.map((m) => ({ value: m, label: `${m} minutes` }))} />
+        <p className="text-sm muted grow" style={{ flexBasis: 280, paddingBottom: 8 }}>
+          Runs the same check as Test connection on every enabled server; the dashboard's GPU utilization updates by itself.
+        </p>
+      </Row>
+      {save.isError && <Alert tone="error" className="mt-12">{(save.error as Error).message}</Alert>}
+    </CardBody></Card>
+  );
+}
+
+export default function ServersPanel() {
+  const { data, isLoading, error } = useQuery({ queryKey: ["servers"], queryFn: () => get<Server[]>("/settings/servers") });
+  const [adding, setAdding] = useState(false);
+  if (isLoading) return <Loading />;
+  if (error) return <Alert tone="error">{(error as Error).message}</Alert>;
+  return (
+    <div>
+      <AutoCheckInterval />
+      {(data ?? []).map((s) => <ServerCard key={s.id} server={s} onSaved={() => undefined} />)}
+      {adding ? <ServerCard onSaved={() => setAdding(false)} /> : <Button variant="outline" onClick={() => setAdding(true)}>+ Add GPU server</Button>}
+    </div>
+  );
+}
+
+
+
+/* ===== FILE: src/pages/Settings/sections.ts ===== */
+// Field definitions for the generic settings forms (names match the backend schemas).
+
+export type FieldType = "number" | "text" | "bool" | "select" | "intlist" | "secret" | "tflops";
+
+export interface FieldDef {
+  key: string;
+  label: string;
+  type: FieldType;
+  hint?: string;
+  options?: { value: string; label: string }[];
+}
+
+export interface SectionDef {
+  key: string;
+  label: string;
+  intro: string;
+  fields: FieldDef[];
+}
+
+export const SECTIONS: SectionDef[] = [
+  {
+    key: "accuracy", label: "Accuracy loop",
+    intro: "Phase A: precision ladders until GSM8K is within the tolerance of the base accuracy.",
+    fields: [
+      { key: "max_iterations", label: "Max accuracy iterations", type: "number" },
+      { key: "pass_tolerance_pp", label: "Pass tolerance (%p)", type: "number", hint: "Pass = base accuracy − this value or better" },
+      { key: "quick_check_size", label: "Quick check size (questions)", type: "number", hint: "Full check always uses all 1,319" },
+      { key: "borderline_rerun_pp", label: "Borderline re-run (%p)", type: "number" },
+      { key: "baseline_mismatch_warn_pp", label: "Baseline mismatch warning (%p)", type: "number" },
+    ],
+  },
+  {
+    key: "performance", label: "Performance & stopping",
+    intro: "Phase B: step-by-step search with dynamic stopping, then the stability test.",
+    fields: [
+      { key: "plateau_min_gain_pct", label: "Plateau: minimum gain (%)", type: "number" },
+      { key: "plateau_window_trials", label: "Plateau window (trials)", type: "number" },
+      { key: "trial_skip_below_pct_of_best", label: "Skip trial below (% of best)", type: "number" },
+      { key: "max_hours", label: "Safety cap (hours)", type: "number" },
+      { key: "max_trials", label: "Safety cap (trials)", type: "number" },
+      { key: "stability_minutes", label: "Stability test (minutes)", type: "number" },
+      { key: "default_goal", label: "Default goal", type: "select", options: [
+        { value: "tps_per_gpu", label: "Throughput — tok/s per GPU" }, { value: "ttft", label: "Lowest TTFT" }, { value: "tpot", label: "Lowest TPOT" }], hint: "Starting value on the Submit page; also used by jobs files and API calls that leave it out" },
+      { key: "default_concurrency", label: "Default target concurrency", type: "number", hint: "Starting value on the Submit page; also used by jobs files and API calls that leave it out" },
+      { key: "concurrencies", label: "Benchmark concurrencies", type: "intlist", hint: "Comma separated, e.g. 1, 16, 64, 256" },
+      { key: "default_workload", label: "Default workload", type: "select", options: [
+        { value: "random-8k-1k", label: "random 8k in / 1k out (cookbook)" }, { value: "chat-1k-1k", label: "Chat 1k / 1k" }, { value: "reasoning-1k-8k", label: "Reasoning 1k / 8k" }], hint: "Starting value on the Submit page; also used by jobs files and API calls that leave it out" },
+      { key: "max_agent_candidates", label: "Max recipe-agent candidates per job", type: "number" },
+    ],
+  },
+  {
+    key: "agent", label: "Recipe agent",
+    intro: "Searches GitHub and lmsys.org for serving recipes. Uses a self-hosted, OpenAI-compatible model.",
+    fields: [
+      { key: "enabled", label: "Recipe agent enabled", type: "bool" },
+      { key: "llm_model_name", label: "Model name", type: "text" },
+      { key: "llm_url", label: "Model URL", type: "text", hint: "e.g. http://llm-host:8000/v1" },
+      { key: "llm_api_key", label: "API key", type: "secret", hint: "Stored encrypted." },
+      { key: "recipe_cache_days", label: "Recipe cache age (days)", type: "number",
+        hint: "A search is reused for this many days for the same model family and GPU type. 0 = search for every job." },
+      { key: "github_token", label: "GitHub token (optional)", type: "secret",
+        hint: "Raises GitHub's search limit. Use a classic token with no scopes ticked, or a fine-grained one with \"Public repositories (read-only)\". Stored encrypted." },
+    ],
+  },
+  {
+    key: "utilization", label: "Utilization metrics",
+    intro: "Weekly report metrics and their targets.",
+    fields: [
+      { key: "gpu_busy_threshold_pct", label: "GPU busy threshold (%)", type: "number" },
+      { key: "gpu_util_target_pct", label: "GPU utilization target (%)", type: "number" },
+      { key: "models_validated_target_per_month", label: "Models validated target (per month)", type: "number" },
+      { key: "job_completion_target_pct", label: "Job completion target (%)", type: "number" },
+      { key: "peak_tflops", label: "GPU peak TFLOPS per GPU (for MFU)", type: "tflops", hint: "Dense (not sparse) tensor TFLOPS from NVIDIA's data sheet. MFU uses the BF16 value; H100, H200 and A100 are known automatically — for B200 / B300 enter it here." },
+      { key: "daily_report_time", label: "Daily report time (KST)", type: "text" },
+      { key: "weekly_report_day", label: "Weekly report day", type: "select", options: [
+        { value: "monday", label: "Monday" }, { value: "friday", label: "Friday" }] },
+    ],
+  },
+  {
+    key: "eval_defaults", label: "Eval defaults",
+    intro: "The last fallback: used only when neither the job form nor the model's profile sets a value.",
+    fields: [
+      { key: "thinking", label: "Thinking", type: "select", options: [
+        { value: "recipe", label: "Model default" }, { value: "on", label: "On" }, { value: "off", label: "Off" }] },
+      { key: "max_tokens", label: "Max tokens", type: "number", hint: "Empty = the model profile's value, else the server's limit" },
+      { key: "temperature", label: "Temperature", type: "number" },
+      { key: "seed", label: "Seed", type: "number" },
+      { key: "few_shot_base_models", label: "Few-shot examples (base models)", type: "number" },
+      { key: "deterministic_inference", label: "Deterministic inference during evals", type: "bool" },
+    ],
+  },
+];
+
+
+
+/* ===== FILE: src/pages/Trials/TrialDetailPage.tsx ===== */
+// Trial page (agreed plan): a plain header, summary tiles, only the charts this trial actually measured, the
+// accuracy table with what each check needed, then the configuration and launch command.
+import { useState } from "react";
+import { useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, Card, CardBody, CardHeader, Col, Grid, Link, Loading, Row, Table } from "../../ui";
+import { CheckIcon, ChevronLeftIcon, CopyIcon } from "../../ui/icons";
+import {
+  Area, AreaChart, CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import { get } from "../../api/client";
+import type { TrialDetail } from "../../api/jobs";
+import { SourceChip, StatusChip } from "../../components/common/Chips";
+import {
+  C, ChartLegend, ChartTitle, StatRow, StatTile, TipBox, pctChange, signed, useAxis, useFirstAnimation, type Tone,
+} from "../../components/common/chartKit";
+import { accPct, ms, num } from "../../utils/format";
+import { AdviceLine, cardOf, pickAdvice, testThinking, useAgentRuns } from "../../components/agent/modelCard";
+import { LiveLine, ServerLog } from "../../components/common/ServerLog";
+
+type Ev = TrialDetail["evals"][number];
+
+export default function TrialDetailPage() {
+  const id = Number(useParams().id);
+  const { data: t, isLoading, error } = useQuery({
+    queryKey: ["trial", id], queryFn: () => get<TrialDetail>(`/trials/${id}`),
+    // while it runs: live progress line and the server log tail
+    refetchInterval: (q) => (q.state.data?.status === "running" ? 10000 : false),
+  });
+  if (isLoading) return <Loading />;
+  if (error || !t) return <Alert tone="error">{(error as Error)?.message ?? "Trial not found"}</Alert>;
+
+  const isStability = t.phase === "stability";
+  const isSpeed = t.benches.length > 0;
+  const tpsSeries = t.series.find((s) => s.metric === "tps_per_gpu");
+  const strip = t.series.find((s) => s.metric === "gpu_mem_used_gb") ?? t.series.find((s) => s.metric === "gpu_util_pct");
+
+  return (
+    <div>
+      <Link to={`/jobs/${t.job_id}`} className="row text-sm" style={{ gap: 2, display: "inline-flex" }}>
+        <ChevronLeftIcon size={16} /> Job #{t.job_id} · {t.job_model_name}
+      </Link>
+      <Card className="mt-12 mb-16">
+        <CardBody>
+          <Row gap={8} wrap style={{ rowGap: 8 }}>
+            <h2 className="title-lg grow" style={{ minWidth: 200 }}>Trial {t.number} · {kindName(t)}</h2>
+            <SourceChip source={t.source} /><StatusChip status={t.status} />
+          </Row>
+          <p className="text-sm muted mt-4">{whatItDid(t)}</p>
+          <LiveLine trial={t} />
+          {t.failure_reason && <Alert tone="error" className="mt-12">{t.failure_reason}</Alert>}
+        </CardBody>
+      </Card>
+
+      <Tiles t={t} />
+
+      {isStability && tpsSeries && (
+        <Card className="mb-16"><CardBody>
+          <SpeedOverTime title={minutesOf(t) ? `Speed during the ${minutesOf(t)} minutes` : "Speed during the run"}
+            series={tpsSeries} strip={strip} averages />
+        </CardBody></Card>
+      )}
+
+      {isSpeed && <SpeedCharts t={t} />}
+
+      {!isStability && tpsSeries && (
+        <Card className="mb-16"><CardBody>
+          <SpeedOverTime title={`During the run (${tpsSeries.concurrency ?? 64} users, every ${tpsSeries.interval_s} s)`}
+            series={tpsSeries} strip={strip} averages={false} />
+        </CardBody></Card>
+      )}
+
+      {t.evals.length > 0 && <AccuracyCard t={t} />}
+
+      {!isSpeed && !isStability && t.evals.length === 0 && (
+        <Alert tone="info" className="mb-16">{nothingMeasured(t)}</Alert>
+      )}
+
+      <Grid>
+        <Col xs={12} md={5}>
+          <Card className="h100"><CardBody>
+            <CardHeader title="Configuration" />
+            <dl className="kv" style={{ margin: 0 }}>
+              {Object.entries(t.config).map(([k, v]) => {
+                // the first trial has nothing to compare with: no "(was —)" on every line
+                const changed = t.number > 1 && !!t.diff_from_previous && k in t.diff_from_previous;
+                const was = changed ? t.diff_from_previous![k][0] : undefined;
+                return (
+                  <div key={k} className="contents">
+                    <dt className="mono">{k}</dt>
+                    <dd className={changed ? "fw-700" : undefined} style={{ wordBreak: "break-all" }}>
+                      {String(v)}{changed && <span className="c-primary text-xs fw-500">{was === null || was === undefined ? "  (added)" : `  (was ${String(was)})`}</span>}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </CardBody></Card>
+        </Col>
+        <Col xs={12} md={7}>
+          <LaunchCommand command={t.command} logPath={t.log_path} />
+        </Col>
+      </Grid>
+
+      <ServerLog text={t.log_tail} logPath={t.log_path} live={t.status === "running"} className="mt-16" />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- words
+
+function kindName(t: TrialDetail): string {
+  if (t.phase === "baseline") return "accuracy baseline";
+  if (t.phase === "A") return "accuracy check";
+  if (t.phase === "stability") return "stability test";
+  if (t.phase === "retest") return "re-test";
+  if (t.phase === "fallback") return "fallback check";
+  if (t.phase === "B") return t.search_group === "start" ? "speed test · starting point" : `speed test · ${t.search_group ?? "search"}`;
+  return t.phase;
+}
+
+function minutesOf(t: TrialDetail): number | null {
+  const m = /(\d+)-min/.exec(t.planner_reason ?? "") ?? /(\d+) min/.exec(String(t.stability?.["Duration"] ?? ""));
+  return m ? Number(m[1]) : null;
+}
+
+function whatItDid(t: TrialDetail): string {
+  const r = t.planner_reason ?? "";
+  if (t.phase === "stability") {
+    const m = /(\d+)-min stability test of trial (\d+)/.exec(r);
+    const users = /@ c(\d+)/.exec(String(t.stability?.["Duration"] ?? ""))?.[1] ?? t.series[0]?.concurrency ?? 64;
+    if (m) return `${m[1]} minutes at ${users} users on the winning config (trial ${m[2]}), then the final full GSM8K.`;
+  }
+  if (t.phase === "retest") return `${r} — the same config launched again, to check its speed number is real.`;
+  if (t.phase === "baseline") return `${r} — the reference accuracy every faster config is compared with.`;
+  return r;
+}
+
+function nothingMeasured(t: TrialDetail): string {
+  if (["pending", "running"].includes(t.status)) return "Nothing measured yet; this trial is still running.";
+  if (t.status === "fail") return "Nothing was measured: this trial failed before its tests ran (see the reason above).";
+  return "This trial did not record any measurements.";
+}
+
+// ---------------------------------------------------------------- tiles
+
+function evalNeeds(e: Ev, base: number | null): number | null {
+  return e.limit_pp !== null && e.limit_pp !== undefined && base !== null ? base - e.limit_pp : null;
+}
+
+function evalTone(e: Ev): Tone {
+  if (e.mode === "quick" && (e.limit_pp === null || e.limit_pp === undefined)) return "neutral";   // older result: rule unknown
+  return e.passed === null ? "neutral" : e.passed ? "good" : "bad";
+}
+
+function cutTone(rate: number | null, limit: number | null): Tone {
+  if (rate === null || limit === null) return "neutral";
+  return rate > limit ? "bad" : rate >= 0.8 * limit ? "warn" : "good";
+}
+
+function Tiles({ t }: { t: TrialDetail }) {
+  const base = t.base_accuracy ?? null;
+  const full = t.evals.find((e) => e.mode === "full");
+  const main = full ?? t.evals[0];
+  const cut = t.evals.map((e) => e.truncation_rate).filter((x): x is number => x !== null);
+  const worstCut = cut.length ? Math.max(...cut) : null;
+  const lim = t.truncation_limit ?? null;
+  const tiles: JSX.Element[] = [];
+  const st = t.stability;
+
+  if (st) {
+    const drift = parseFloat(String(st["TPS drift"]));
+    const mem = parseFloat(String(st["GPU memory growth"]));
+    const errors = Number(st["Errors / crashes"]);
+    const ratio = Number(st["TTFT p95 ratio (end / start)"]);
+    tiles.push(<StatTile key="res" label="Result" value={String(st["Result"]) === "pass" ? "Pass" : "Fail"}
+      valueTone={String(st["Result"]) === "pass" ? "good" : "bad"} note={String(st["Duration"] ?? "")} />);
+    tiles.push(<StatTile key="drift" label="Speed drift" value={String(st["TPS drift"])}
+      tone={Math.abs(drift) > 10 ? "bad" : "good"} note={Math.abs(drift) > 10 ? "limit ±10%" : "steady (limit ±10%)"} />);
+    tiles.push(<StatTile key="err" label="Errors / crashes" value={String(errors)} tone={errors ? "bad" : "good"}
+      note={errors ? "must be 0" : "none"} />);
+    tiles.push(<StatTile key="mem" label="GPU memory growth" value={String(st["GPU memory growth"])}
+      tone={mem >= 4 ? "bad" : "good"} note={mem >= 4 ? "limit under 4 GB" : "no leak (limit 4 GB)"} />);
+    if (!Number.isNaN(ratio))
+      tiles.push(<StatTile key="ttft" label="TTFT p95 end ÷ start" value={`${ratio}×`} tone={ratio > 1.2 ? "bad" : "good"}
+        note="limit 1.2×" />);
+  }
+  if (t.benches.length) {
+    const b = t.benches.find((x) => x.concurrency === 64) ?? t.benches[t.benches.length - 1];
+    tiles.push(<StatTile key="tps" label={`tok/s per GPU · ${b.concurrency} users`} value={num(b.tps_per_gpu)} />);
+    tiles.push(<StatTile key="ttftb" label={`TTFT p95 · ${b.concurrency} users`} value={ms(b.ttft_ms?.p95)} />);
+    tiles.push(<StatTile key="tpot" label={`TPOT p95 · ${b.concurrency} users`} value={b.tpot_ms?.p95 !== undefined ? `${b.tpot_ms.p95} ms` : "—"} />);
+    if (b.accept_length !== null) tiles.push(<StatTile key="acc" label="Speculative accept length" value={String(b.accept_length)} />);
+  }
+  if (main && main.accuracy !== null) {
+    const needs = evalNeeds(main, base);
+    tiles.push(<StatTile key="gsm" label={main.mode === "full" ? (st ? "Final GSM8K" : "GSM8K · full") : "GSM8K · quick"}
+      value={accPct(main.accuracy)} tone={evalTone(main)}
+      note={needs !== null ? `needs ≥ ${needs.toFixed(1)}%` : main.delta_pp !== null ? `${signed(main.delta_pp)}%p vs base` : undefined} />);
+  }
+  if (worstCut !== null) {
+    const tone = cutTone(worstCut, lim);
+    tiles.push(<StatTile key="cut" label="Cut-off answers" value={`${(worstCut * 100).toFixed(1)}%`} tone={tone}
+      note={lim !== null ? `limit ${(lim * 100).toFixed(0)}%${tone === "warn" ? " · close" : tone === "bad" ? " · over" : ""}` : undefined} />);
+  }
+  return tiles.length ? <StatRow>{tiles}</StatRow> : null;
+}
+
+// ---------------------------------------------------------------- charts
+
+const mmssWords = (s: number) => (s >= 60 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
+
+function SpeedOverTime({ title, series, strip, averages }: {
+  title: string; series: TrialDetail["series"][number]; strip?: TrialDetail["series"][number]; averages: boolean;
+}) {
+  const ax = useAxis();
+  const animate = useFirstAnimation();
+  const raw = series.points.map(([sec, v]) => ({ sec, v }));
+  const k = Math.max(1, Math.round(120 / (series.interval_s || 10)));       // readings in ~2 minutes
+  const showAvg = averages && raw.length >= 2 * k + 1;
+  const start = showAvg ? avg(raw.slice(0, k).map((p) => p.v)) : null;
+  const end = showAvg ? avg(raw.slice(-k).map((p) => p.v)) : null;
+  const winMin = Math.round((k * (series.interval_s || 10)) / 60);
+  // the average lines are drawn only over the readings they average (first / last window)
+  const pts = raw.map((p, i) => ({ ...p, s: showAvg && i < k + (k === 1 ? 1 : 0) ? start : null,
+                                    e: showAvg && i >= raw.length - k - (k === 1 ? 1 : 0) ? end : null }));
+  const vals = pts.map((p) => p.v);
+  const lo = Math.min(...vals), hi = Math.max(...vals), pad = Math.max((hi - lo) * 0.25, hi * 0.03);
+  const domain = [Math.max(0, Math.floor((lo - pad) / 50) * 50), Math.ceil((hi + pad) / 50) * 50];
+  const isMem = strip?.metric === "gpu_mem_used_gb";
+  const stripPts = (strip?.points ?? []).map(([sec, v]) => ({ sec, v }));
+  const stripTop = isMem ? Math.max(1, Math.ceil(Math.max(...stripPts.map((p) => p.v), 0) * 1.15 / 10) * 10) : 100;
+  const maxSec = Math.max(...pts.map((p) => p.sec), ...stripPts.map((p) => p.sec), 0);
+  const xProps = { dataKey: "sec", type: "number" as const, domain: [0, maxSec], tickFormatter: mmss, tick: ax.tick,
+                   axisLine: false, tickLine: false };
+  const sub = showAvg
+    ? <>tok/s per GPU, measured every {mmssWords(series.interval_s)}. Dashed lines = average of the first and last {winMin > 0 ? `${winMin} minute${winMin === 1 ? "" : "s"}` : "readings"}{start && end
+        ? <> ({num(start)} → {num(end)}, <b>{signed(pctChange(end, start))}%</b>)</> : null}; close together means no slowdown.</>
+    : <>tok/s per GPU while the benchmark ran, measured every {mmssWords(series.interval_s)}.</>;
+  return (
+    <div>
+      <ChartTitle title={title} sub={sub} />
+      <ChartLegend items={[{ label: "tok/s per GPU", color: C.blue, shape: "line" },
+        ...(showAvg ? [{ label: "start / end average", color: C.grey, shape: "dash" as const }] : []),
+        ...(strip ? [{ label: isMem ? "GPU memory used (GB)" : "GPUs busy (%)", color: C.aqua, shape: "square" as const }] : [])]} />
+      <ResponsiveContainer width="100%" height={220}>
+        <LineChart data={pts} margin={{ top: 16, right: 16, bottom: 0, left: 4 }} syncId={`t${series.metric}`}>
+          <CartesianGrid {...ax.grid} />
+          <XAxis {...xProps} hide={!!strip} />
+          <YAxis domain={domain} tick={ax.tick} axisLine={false} tickLine={false} width={56} tickFormatter={(v: number) => num(v)} />
+          <Tooltip cursor={{ stroke: ax.c.grid }} content={({ active, payload }) => {
+            const p = active && payload?.length ? (payload[0].payload as { sec: number; v: number }) : null;
+            return p ? <TipBox title={`at ${mmss(p.sec)}`} lines={[`${num(p.v)} tok/s per GPU`,
+              start ? `${signed(pctChange(p.v, start))}% vs the start average` : ""]} /> : null;
+          }} />
+          {showAvg && <Line dataKey="s" stroke={C.grey} strokeWidth={1.5} strokeDasharray="5 4" dot={false} activeDot={false}
+                isAnimationActive={false} connectNulls={false}>
+            <LabelList dataKey="s" content={(p: { x?: number | string; y?: number | string; index?: number }) => (p.index === 0 && start !== null
+              ? <text x={Number(p.x ?? 0) + 2} y={Number(p.y ?? 0) - 7} fontSize={11} fill={ax.c.ink}>start {num(start)}</text> : null)} />
+          </Line>}
+          {showAvg && <Line dataKey="e" stroke={C.grey} strokeWidth={1.5} strokeDasharray="5 4" dot={false} activeDot={false}
+                isAnimationActive={false} connectNulls={false}>
+            <LabelList dataKey="e" content={(p: { x?: number | string; y?: number | string; index?: number }) => (p.index === pts.length - 1 && end !== null
+              ? <text x={Number(p.x ?? 0) - 2} y={Number(p.y ?? 0) - 7} fontSize={11} fill={ax.c.ink} textAnchor="end">end {num(end)}</text> : null)} />
+          </Line>}
+          <Line type="monotone" dataKey="v" stroke={C.blue} strokeWidth={2} activeDot={{ r: 5 }}
+                dot={raw.length <= 30 ? { r: 3.5, fill: C.blue, stroke: ax.c.surface, strokeWidth: 1.5 } : false}
+                isAnimationActive={animate} animationDuration={700} />
+        </LineChart>
+      </ResponsiveContainer>
+      {strip && stripPts.length > 0 && (
+        <ResponsiveContainer width="100%" height={80}>
+          <AreaChart data={stripPts} margin={{ top: 4, right: 16, bottom: 0, left: 4 }} syncId={`t${series.metric}`}>
+            <CartesianGrid {...ax.grid} />
+            <XAxis {...xProps} />
+            <YAxis domain={[0, stripTop]} ticks={[0, stripTop]} tick={ax.tick} axisLine={false} tickLine={false} width={56}
+                   tickFormatter={(v: number) => (isMem ? `${Math.round(v)} GB` : `${v}%`)} />
+            <Tooltip cursor={{ stroke: ax.c.grid }} content={({ active, payload }) => {
+              const p = active && payload?.length ? (payload[0].payload as { sec: number; v: number }) : null;
+              return p ? <TipBox title={`at ${mmss(p.sec)}`} lines={[isMem ? `GPU memory used ${p.v.toFixed(1)} GB` : `GPUs busy ${Math.round(p.v)}%`]} /> : null;
+            }} />
+            <Area type="monotone" dataKey="v" stroke={C.aqua} fill={C.aqua} fillOpacity={0.12} strokeWidth={1.5}
+                  isAnimationActive={animate} animationDuration={700} />
+          </AreaChart>
+        </ResponsiveContainer>
+      )}
+    </div>
+  );
+}
+
+function SpeedCharts({ t }: { t: TrialDetail }) {
+  const ax = useAxis();
+  const animate = useFirstAnimation();
+  const rows = t.benches.map((b) => ({ users: b.concurrency, tps: b.tps_per_gpu, ttft: b.ttft_ms?.p95 ?? null, tpot: b.tpot_ms?.p95 ?? null }));
+  const hasAccept = t.benches.some((b) => b.accept_length !== null && b.accept_length !== undefined);
+  const charts = [
+    { key: "tps", title: "Throughput", sub: "tok/s per GPU — higher is better", color: C.blue, fmt: (v: number) => num(v) },
+    { key: "ttft", title: "Time to first token (p95)", sub: "ms — lower is better", color: C.orange, fmt: (v: number) => num(v) },
+    { key: "tpot", title: "Time per output token (p95)", sub: "ms — lower is better", color: C.violet, fmt: (v: number) => String(v) },
+  ] as const;
+  return (
+    <>
+      <Grid className="mb-16">
+        {charts.map((c) => (
+          <Col xs={12} md={4} key={c.key}>
+            <Card className="h100"><CardBody>
+              <ChartTitle title={c.title} sub={`${c.sub}, by number of users`} />
+              <ResponsiveContainer width="100%" height={200}>
+                <LineChart data={rows} margin={{ top: 18, right: 14, bottom: 0, left: 0 }}>
+                  <CartesianGrid {...ax.grid} />
+                  <XAxis dataKey="users" tick={ax.tick} axisLine={false} tickLine={false} tickFormatter={(v) => `${v}`} />
+                  <YAxis tick={ax.tick} axisLine={false} tickLine={false} width={48} tickFormatter={(v: number) => num(v)} />
+                  <Tooltip cursor={{ stroke: ax.c.grid }} content={({ active, payload }) => {
+                    const p = active && payload?.length ? (payload[0].payload as Record<string, number>) : null;
+                    return p ? <TipBox title={`${p.users} users at once`} lines={[`throughput ${num(p.tps)} tok/s per GPU`,
+                      `TTFT p95 ${num(p.ttft)} ms`, `TPOT p95 ${p.tpot ?? "—"} ms`]} /> : null;
+                  }} />
+                  <Line type="monotone" dataKey={c.key} stroke={c.color} strokeWidth={2} connectNulls
+                        dot={{ r: 4, fill: c.color, stroke: ax.c.surface, strokeWidth: 2 }}
+                        isAnimationActive={animate} animationDuration={700}>
+                    <LabelList dataKey={c.key} position="top" offset={8} fontSize={11} fill={ax.c.ink}
+                               formatter={(v: number | null) => (v === null ? "" : c.fmt(v))} />
+                  </Line>
+                </LineChart>
+              </ResponsiveContainer>
+              <div className="text-xs faint tc">users (requests at the same time)</div>
+            </CardBody></Card>
+          </Col>
+        ))}
+      </Grid>
+      <Card className="mb-16"><CardBody>
+        <CardHeader title="Benchmark numbers" />
+        <Table dense>
+          <thead><tr><th>Users</th><th className="right">tok/s per GPU</th><th className="right">Total tok/s</th>
+            <th className="right">TTFT p50 / p95</th><th className="right">TPOT p50 / p95</th>
+            {hasAccept && <th className="right">Accept length</th>}</tr></thead>
+          <tbody>{t.benches.map((b) => (
+            <tr key={b.concurrency}><td>{b.concurrency} <span className="muted">· {b.num_gpus} GPUs</span></td>
+              <td className="right num fw-600">{num(b.tps_per_gpu)}</td><td className="right num">{num(b.tps_total)}</td>
+              <td className="right num">{ms(b.ttft_ms?.p50)} / {ms(b.ttft_ms?.p95)}</td>
+              <td className="right num">{b.tpot_ms?.p50 ?? "—"} / {b.tpot_ms?.p95 ?? "—"} ms</td>
+              {hasAccept && <td className="right num">{b.accept_length ?? "—"}</td>}</tr>
+          ))}</tbody>
+        </Table>
+      </CardBody></Card>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- accuracy
+
+/** The settings line: every sampling / thinking setting the check ran with, never cut off. */
+export function settingsLine(harness: string | null, s: Record<string, unknown> | null | undefined): string {
+  const parts: string[] = [];
+  const tool = (harness ?? "").split(" + ")[0].trim();
+  if (tool) parts.push(tool);
+  const st = s ?? {};
+  const names: [string, string][] = [["temperature", "temperature"], ["top_p", "top_p"], ["top_k", "top_k"], ["min_p", "min_p"],
+    ["presence_penalty", "presence penalty"], ["repetition_penalty", "repetition penalty"], ["max_tokens", "max tokens"]];
+  for (const [k, label] of names)
+    if (st[k] !== undefined && st[k] !== null) parts.push(`${label} ${k === "max_tokens" ? num(Number(st[k])) : String(st[k])}`);
+  const ctk = (st.chat_template_kwargs ?? {}) as Record<string, unknown>;
+  const thinking = st.thinking === "on" || ctk.enable_thinking === true ? "on"
+    : st.thinking === "off" || ctk.enable_thinking === false ? "off" : null;
+  if (thinking) parts.push(`thinking ${thinking}`);
+  const effort = st.reasoning_effort ?? ctk.reasoning_effort;
+  if (effort) parts.push(`reasoning effort ${String(effort)}`);
+  // every other chat-template field that was sent (e.g. DeepSeek's "thinking": false), as sent
+  for (const [k, v] of Object.entries(ctk))
+    if (!["enable_thinking", "reasoning_effort"].includes(k)) parts.push(`${k.replace(/_/g, " ")} ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+  if ((harness ?? "").startsWith("few_shot") && st.few_shot) parts.push(`${String(st.few_shot)}-shot`);
+  if (st.temperature === undefined) parts.push("temperature: server default");
+  return parts.join(" · ");
+}
+
+/** The maker's sampling advice from the model card, next to what this check sent (differences in amber). */
+function CardAdvice({ jobId, settings }: { jobId: number; settings: Record<string, unknown> | null | undefined }) {
+  const card = cardOf(useAgentRuns(jobId).data);
+  const st = settings ?? {};
+  const thinking = testThinking(st) ?? "off";
+  const advice = pickAdvice(card?.sampling, thinking);
+  return advice ? <AdviceLine advice={advice} used={st} url={card?.url} /> : null;
+}
+
+function AccuracyCard({ t }: { t: TrialDetail }) {
+  const base = t.base_accuracy ?? null;
+  const lim = t.truncation_limit ?? null;
+  const hasInvalid = t.evals.some((e) => e.invalid_rate !== null);
+  const lines = [...new Set(t.evals.map((e) => settingsLine(e.harness, e.settings)))];
+  const near = t.evals.some((e) => e.truncation_rate !== null && lim !== null && e.truncation_rate >= 0.8 * lim);
+  const color = (tone: Tone) => (tone === "good" ? "c-success" : tone === "bad" ? "c-error" : tone === "warn" ? "c-warning" : "");
+  return (
+    <Card className="mb-16"><CardBody>
+      <ChartTitle title="Accuracy" sub={lines.join("  |  ")} />
+      <CardAdvice jobId={t.job_id} settings={t.evals[0]?.settings} />
+      <Table dense wrapClassName="mt-12">
+        <thead><tr><th>Test</th><th className="right">Score</th><th className="right">Needs</th>
+          <th className="right">vs base</th><th className="right">Cut off</th>
+          {hasInvalid && <th className="right">No answer</th>}</tr></thead>
+        <tbody>{t.evals.map((e, i) => {
+          const needs = evalNeeds(e, base);
+          return (
+            <tr key={i}>
+              <td>{e.dataset.toUpperCase()} · {e.mode === "full" ? "full" : t.phase === "stability" ? "quick after the run" : "quick"} · {num(e.num_examples)}{e.harness?.includes("borderline") ? " (mean of 2 runs)" : ""}</td>
+              <td className={`right nowrap num fw-600 ${color(evalTone(e))}`}>{accPct(e.accuracy)}</td>
+              <td className="right nowrap num">{needs !== null ? `≥ ${needs.toFixed(1)}%` : "—"}</td>
+              <td className="right nowrap num">{e.delta_pp !== null ? `${signed(e.delta_pp)}%p` : "—"}</td>
+              <td className={`right nowrap num ${color(cutTone(e.truncation_rate, lim))}`}>{e.truncation_rate !== null ? `${(e.truncation_rate * 100).toFixed(1)}%` : "—"}</td>
+              {hasInvalid && <td className="right num">{e.invalid_rate !== null ? `${(e.invalid_rate * 100).toFixed(1)}%` : "—"}</td>}
+            </tr>
+          );
+        })}</tbody>
+      </Table>
+      {near && lim !== null && (
+        <p className="text-sm c-warning mt-8">
+          Cut-off answers are close to the {(lim * 100).toFixed(0)}% limit — answers that hit the token limit, usually the model repeating itself.
+        </p>
+      )}
+      <p className="text-xs muted mt-8">
+        Needs = the base score minus the allowed drop (full test: the tolerance; quick test: tolerance + a margin for its smaller sample).
+      </p>
+    </CardBody></Card>
+  );
+}
+
+// ---------------------------------------------------------------- launch command
+
+/** Only the SGLang part, one setting per line; Copy copies the whole docker command. */
+export function sglangLines(command: string): string {
+  const i = command.search(/python3? -m sglang\.launch_server|sglang\.launch_server/);
+  const part = i >= 0 ? command.slice(i) : command;
+  return part.split(/\s+(?=--)/).join("\n  ");
+}
+
+function LaunchCommand({ command, logPath }: { command: string | null; logPath: string | null }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Card className="h100"><CardBody>
+      <CardHeader title="Launch command" right={command && (
+        <Button size="sm" variant="outline" startIcon={copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />} onClick={() => {
+          navigator.clipboard?.writeText(command).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+        }}>{copied ? "Copied" : "Copy full command"}</Button>
+      )} />
+      <pre className="codebox dark" style={{ wordBreak: "break-all" }}>
+        {command ? sglangLines(command) : "Not available: the trial did not start a server."}
+      </pre>
+      {logPath && <p className="text-xs muted mt-8">Server log: <span className="mono">{logPath}</span></p>}
+    </CardBody></Card>
+  );
+}
 
 
 
@@ -980,4577 +4725,119 @@ svg.icon { flex: none; display: inline-block; vertical-align: middle; }
 .logo-mark { transition: filter 0.2s ease, transform 0.2s var(--ease); }
 .logo:hover .logo-mark { filter: drop-shadow(0 4px 10px rgba(14, 165, 233, 0.55)); transform: rotate(-4deg); }
 
+
+/* live trial status and server log */
+.live-line { margin-top: 10px; }
+.live-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 8px; font-size: 12px; }
+.live-step { color: var(--text-3); }
+.live-step + .live-step::before { content: ""; display: inline-block; width: 14px; height: 1px; background: var(--border-strong); vertical-align: middle; margin: 0 7px; }
+.live-step.is-done { color: var(--text-2); }
+.live-step.is-now { color: var(--primary-ink); font-weight: 700; }
+.live-bar { position: relative; height: 3px; margin-top: 8px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.live-bar > span { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 3px; background: var(--primary-grad); animation: live-bar 1.6s var(--ease) infinite; }
+@keyframes live-bar { from { left: -35%; } to { left: 100%; } }
+.server-log { max-height: 360px; margin: 0; word-break: break-all; }
+.server-log > span { display: block; }
+.server-log .log-err { color: #ff8b8f; }
+.server-log .log-warn { color: #f5c26b; }
+
+/* jobs list: a Hold job has no passing config */
+.jl-best.is-hold b { font-size: 14px; color: var(--text-3); padding-top: 4px; }
+
+/* GPU list (dashboard server card) */
+.gpu-list { margin-top: 10px; }
+.gpu-row { border-top: 1px solid var(--border); }
+.gpu-row:first-child { border-top: 0; }
+.gpu-row-btn { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 6px; text-align: left; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; border-radius: var(--radius-sm); }
+.gpu-row-btn:hover { background: var(--hover); }
+.gpu-row-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.gpu-squares { display: flex; gap: 3px; flex: none; }
+.gpu-sq { width: 10px; height: 10px; border-radius: 3px; background: var(--surface-3); border: 1px solid var(--border); }
+.gpu-sq.ours { background: var(--info); border-color: var(--info); }
+.gpu-sq.other { background: #e07b2e; border-color: #e07b2e; }
+.gpu-sq.idle { background: #c9a227; border-color: #c9a227; }
+.gpu-sub.ours { color: var(--info); }
+.gpu-sub.idle { color: #8a6d0f; }
+.gpu-sub.other { color: var(--text-2); }
+.gpu-detail { margin: 0 0 8px 8px; padding: 2px 0 2px 12px; border-left: 2px solid var(--border); }
+.gpu-foot { padding-top: 7px; }
+.gpu-foot.has-rule { border-top: 1px solid var(--border); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
 
 
 
-/* ===== FILE: src/styles/rich.css ===== */
-/* ==========================================================================
-   Rich layer: depth, texture, motion and a living navigation.
-   Loaded after app.css (see main.tsx) and refines it without replacing it.
-   Colours stay Emerald mist (#10B981 → #0EA5E9); the app stays light only.
-   1. Tokens & type   2. Canvas   3. Sidebar   4. Page header   5. Page motion
-   6. Cards & controls   7. Jobs list   8. Small screens & reduced motion
-   ========================================================================== */
-
-/* 1. Tokens & type --------------------------------------------------------- */
-:root {
-  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --grad-a-rgb: 16, 185, 129;
-  --grad-b-rgb: 14, 165, 233;
-  --hairline: rgba(18, 21, 40, 0.08);
-  --edge: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --dot: rgba(18, 21, 40, 0.055);
-  --lift-1: 0 1px 2px rgba(18, 21, 40, 0.05), 0 1px 1px rgba(18, 21, 40, 0.03);
-  --lift-2: 0 1px 2px rgba(18, 21, 40, 0.04), 0 4px 10px -2px rgba(18, 21, 40, 0.06), 0 12px 28px -12px rgba(18, 21, 40, 0.10);
-  --lift-3: 0 2px 4px rgba(18, 21, 40, 0.04), 0 12px 24px -6px rgba(18, 21, 40, 0.10), 0 28px 56px -24px rgba(18, 21, 40, 0.16);
-  --glide: cubic-bezier(0.22, 1, 0.36, 1);
-  --grad-ring: linear-gradient(135deg, rgba(var(--grad-a-rgb), 0.65), rgba(var(--grad-b-rgb), 0.25) 60%, transparent);
-}
-body { font-family: var(--font); letter-spacing: 0.003em; }
-
-/* 2. Canvas: a faint dot grid with soft emerald and sky glows in the top corners */
-.shell {
-  background:
-    radial-gradient(900px 420px at 100% -10%, rgba(var(--grad-b-rgb), 0.07), transparent 60%),
-    radial-gradient(800px 400px at 20% -20%, rgba(var(--grad-a-rgb), 0.07), transparent 60%),
-    radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px,
-    var(--bg);
-  background-attachment: fixed;
-}
-
-/* 3. Sidebar --------------------------------------------------------------- */
-.sidebar-slot { z-index: 60; transition: width 0.38s var(--glide); }
-.sidebar {
-  overflow-x: hidden;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(250, 251, 252, 0.97)),
-    radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 18px 18px;
-  border-right: 1px solid var(--hairline);
-  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.8), 4px 0 24px -18px rgba(18, 21, 40, 0.25);
-}
-.sidebar.is-collapsed { overflow: visible; }
-.sb-top { padding: 22px 18px 18px; margin: 0 6px 6px; border-bottom: 1px solid var(--border); transition: padding 0.38s var(--glide); }
-.sb-brand { display: inline-flex; border-radius: 12px; padding: 4px; margin: -4px; text-decoration: none; transition: background 0.15s; }
-.sb-brand:hover { background: var(--surface-3); }
-.sb-brand .logo-text { max-width: 200px; overflow: hidden; transition: max-width 0.38s var(--glide), opacity 0.2s ease 0.08s; }
-.sb-brand .logo { transition: gap 0.38s var(--glide); }
-
-.sb-nav { position: relative; padding: 4px 14px 8px; }
-.sb-ind {
-  position: absolute; left: 14px; right: 14px; top: 0; border-radius: 12px; pointer-events: none;
-  background: var(--surface);
-  box-shadow: var(--edge), 0 0 0 1px var(--hairline), 0 2px 4px rgba(18, 21, 40, 0.04), 0 8px 18px -10px rgba(18, 21, 40, 0.2);
-  transition: transform 0.42s var(--glide), height 0.3s var(--glide), opacity 0.2s;
-}
-.sb-ind::before {
-  content: ""; position: absolute; left: -14px; top: 11px; bottom: 11px; width: 3.5px; border-radius: 0 4px 4px 0;
-  background: var(--side-accent);
-}
-.sb-group-l { height: 34px; display: flex; align-items: flex-end; padding: 0 12px 7px; position: relative; }
-.sb-group-l .sb-label { font-size: 10.5px; font-weight: 650; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-3); }
-.sb-group-l::after {
-  content: ""; position: absolute; left: 50%; bottom: 12px; width: 18px; height: 2px; margin-left: -9px; border-radius: 2px;
-  background: var(--border-strong); opacity: 0; transition: opacity 0.2s;
-}
-.sb-link {
-  position: relative; z-index: 1; display: flex; align-items: center; gap: 12px;
-  height: 42px; padding: 0 8px; margin-bottom: 3px; border-radius: 12px;
-  color: var(--side-text); text-decoration: none; font-size: 14px; font-weight: 550;
-  transition: color 0.2s, background-color 0.2s, gap 0.38s var(--glide), padding 0.38s var(--glide);
-}
-.sb-link:not(.active):hover { background: rgba(18, 21, 40, 0.04); color: var(--text); }
-.sb-link.active { color: var(--text); font-weight: 650; }
-.sb-nav-ico {
-  position: relative; width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center;
-  color: var(--text-3); border: 1px solid transparent;
-  transition: color 0.2s, background 0.2s, transform 0.25s var(--glide), box-shadow 0.2s;
-}
-.sb-link:hover .sb-nav-ico { transform: translateX(1px); color: var(--text-2); }
-.sb-link.active .sb-nav-ico {
-  color: var(--primary); border-color: color-mix(in srgb, var(--primary) 20%, transparent);
-  background: linear-gradient(180deg, var(--surface), var(--primary-soft));
-  box-shadow: 0 2px 6px -2px rgba(var(--grad-a-rgb), 0.45);
-  animation: sb-pop-ico 0.5s var(--glide);
-}
-@keyframes sb-pop-ico { 0% { transform: scale(0.8) rotate(-8deg); } 60% { transform: scale(1.08) rotate(2deg); } }
-.sb-badge {
-  margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 99px; display: grid; place-items: center;
-  font-size: 11.5px; font-weight: 700; color: #fff; background: var(--primary-grad);
-  box-shadow: 0 3px 8px -3px rgba(var(--grad-a-rgb), 0.7);
-}
-.sb-dot { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--primary); border: 2px solid var(--surface); animation: me-pulse 1.6s infinite; }
-.sb-label {
-  display: inline-block; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  transition: max-width 0.38s var(--glide), opacity 0.2s ease 0.08s, transform 0.3s ease;
-}
-
-/* collapsed: labels fold away, the group names turn into short rules, tooltips name each page */
-.sidebar.is-collapsed .sb-label { max-width: 0; opacity: 0; transform: translateX(-6px); transition: max-width 0.38s var(--glide), opacity 0.12s, transform 0.2s; }
-.sidebar.is-collapsed .sb-brand .logo-text { max-width: 0; opacity: 0; transition: max-width 0.38s var(--glide), opacity 0.12s; }
-.sidebar.is-collapsed .sb-brand .logo { gap: 0; }
-.sidebar.is-collapsed .sb-top { padding-left: 10px; padding-right: 10px; display: flex; justify-content: center; }
-.sidebar.is-collapsed .sb-link { gap: 0; padding: 0 9px; }
-.sidebar.is-collapsed .sb-badge { display: none; }
-.sidebar.is-collapsed .sb-group-l::after { opacity: 1; }
-
-.sidebar [data-tip] { position: relative; }
-.sidebar.is-collapsed [data-tip]::after, .sb-toggle[data-tip]::after {
-  content: attr(data-tip); position: absolute; left: calc(100% + 14px); top: 50%; z-index: 80; pointer-events: none; white-space: nowrap;
-  padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: #fff; background: #151933;
-  box-shadow: 0 8px 20px -6px rgba(18, 21, 40, 0.35); opacity: 0; transform: translate(-4px, -50%); transition: opacity 0.15s, transform 0.2s;
-}
-.sidebar.is-collapsed [data-tip]:hover::after, .sidebar.is-collapsed [data-tip]:focus-visible::after,
-.sb-toggle[data-tip]:hover::after { opacity: 1; transform: translate(0, -50%); transition-delay: 0.12s; }
-.sb-toggle[data-tip]::after { left: calc(100% + 10px); }
-
-/* the collapse handle: a small round button on the menu's edge */
-.sb-toggle {
-  position: absolute; top: 34px; right: -13px; z-index: 5; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-  border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer; padding: 0;
-  box-shadow: 0 1px 2px rgba(18, 21, 40, 0.08), 0 4px 10px -4px rgba(18, 21, 40, 0.18);
-  transition: color 0.15s, border-color 0.15s, box-shadow 0.2s, transform 0.2s;
-}
-.sb-toggle:hover {
-  color: var(--primary); border-color: color-mix(in srgb, var(--primary) 35%, var(--border)); transform: scale(1.08);
-  box-shadow: 0 0 0 4px rgba(var(--grad-a-rgb), 0.12), 0 4px 12px -4px rgba(var(--grad-a-rgb), 0.5);
-}
-
-/* user card at the bottom, with a small menu that pops up */
-.sb-user { position: relative; margin-top: auto; padding: 12px 14px 14px; border-top: 1px solid var(--border); }
-.sb-user-btn {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border-radius: 12px; border: 1px solid transparent; background: none;
-  cursor: pointer; text-align: left; font: inherit; color: var(--text);
-  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, gap 0.38s var(--glide), padding 0.38s var(--glide);
-}
-.sb-user-btn:hover, .sb-user-btn.on { background: var(--surface); border-color: var(--border); box-shadow: var(--lift-1); }
-.sidebar.is-collapsed .sb-user-btn { gap: 0; padding: 8px 7px; }
-.sb-avatar { position: relative; display: inline-grid; flex: none; }
-.sb-online { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--success); border: 2px solid var(--surface); }
-.sb-user-t { display: grid; gap: 1px; flex: 1; min-width: 0; line-height: 1.3; }
-.sb-user-t b { font-size: 13.5px; font-weight: 600; }
-.sb-user-t small { font-size: 11.5px; color: var(--text-2); text-transform: capitalize; }
-.sb-user-chev { color: var(--text-3); display: grid; place-items: center; transition: transform 0.25s; }
-.sb-user-btn.on .sb-user-chev { transform: rotate(180deg); }
-.sb-user-menu {
-  position: absolute; left: 14px; bottom: calc(100% + 6px); width: 232px; z-index: 90; padding: 6px; border-radius: 14px;
-  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-md); display: grid; gap: 1px;
-  transform-origin: bottom left; animation: sb-pop 0.22s var(--glide);
-}
-@keyframes sb-pop { from { opacity: 0; transform: translateY(6px) scale(0.97); } }
-.sb-user-menu-h { display: flex; align-items: center; gap: 10px; padding: 8px 8px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
-.sb-user-menu-h b { font-size: 13.5px; }
-.sb-user-menu-h small { font-size: 11.5px; color: var(--text-2); text-transform: capitalize; }
-.sb-user-menu button {
-  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; cursor: pointer;
-  font: inherit; font-size: 13.5px; color: var(--text-2); text-align: left; transition: background 0.12s, color 0.12s;
-}
-.sb-user-menu button .icon { color: var(--text-3); }
-.sb-user-menu button:hover { background: var(--surface-3); color: var(--text); }
-.sb-user-menu button.danger:hover { background: var(--error-soft); color: var(--error); }
-.sb-user-menu button.danger:hover .icon { color: var(--error); }
-.sb-user-sep { height: 1px; background: var(--border); margin: 4px 6px; }
-
-/* 4. Page header: frosted glass, an icon tile with a gradient ring, a gradient underline */
-.ph {
-  position: sticky; top: 0; z-index: 50;
-  display: flex; align-items: center; gap: 20px; padding: 18px 32px; min-height: 86px;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px);
-  border-bottom: 1px solid var(--hairline);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 6px 20px -16px rgba(18, 21, 40, 0.25);
-}
-.ph::after {
-  content: ""; position: absolute; left: 32px; right: 32px; bottom: -1px; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, rgba(var(--grad-a-rgb), 0.6), rgba(var(--grad-b-rgb), 0.35) 22%, transparent 55%);
-}
-.ph-sheen {
-  position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; pointer-events: none; opacity: 0;
-  background: var(--primary-grad); animation: ph-sheen 0.9s var(--glide) 0.05s both;
-}
-@keyframes ph-sheen { 0% { opacity: 0; transform: scaleX(0); transform-origin: left; } 30% { opacity: 1; } 100% { opacity: 0; transform: scaleX(1); transform-origin: left; } }
-.ph-main { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
-.ph-ico {
-  position: relative; width: 50px; height: 50px; border-radius: 15px; display: grid; place-items: center; flex: none; color: var(--primary);
-  background: linear-gradient(160deg, var(--surface) 30%, var(--primary-soft));
-  box-shadow: var(--edge), 0 0 0 1px var(--hairline), var(--lift-2);
-  animation: ph-ico 0.6s var(--glide) both;
-}
-.ph-ico::before {
-  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.2px; pointer-events: none; background: var(--grad-ring);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
-}
-@keyframes ph-ico { 0% { opacity: 0; transform: scale(0.7) rotate(-8deg); } 60% { opacity: 1; transform: scale(1.06) rotate(2deg); } 100% { transform: none; } }
-.ph-t { min-width: 0; display: grid; gap: 2px; }
-.ph-t > * { animation: me-rise 0.55s var(--glide) both; }
-.ph-t > :nth-child(2) { animation-delay: 0.05s; }
-.ph-t > :nth-child(3) { animation-delay: 0.1s; }
-.ph-crumbs { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
-.ph-crumbs a { color: var(--text-2); text-decoration: none; }
-.ph-crumbs a:hover { color: var(--primary); }
-.ph-crumbs > span { color: var(--text-2); font-weight: 550; }
-.ph h1 {
-  margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.ph p { margin: 0; font-size: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ph-side { display: flex; align-items: center; gap: 10px; flex: none; }
-.ph-state {
-  display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 14px 0 4px; border-radius: 11px;
-  border: 1px solid var(--hairline); background: rgba(255, 255, 255, 0.85); box-shadow: var(--edge), var(--lift-1);
-  font-size: 13px; color: var(--text-2); text-decoration: none; transition: box-shadow 0.2s, transform 0.2s var(--glide);
-}
-.ph-state:hover { transform: translateY(-1px); box-shadow: var(--edge), var(--lift-2); }
-.ph-state-l {
-  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text);
-  background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 3px 8px;
-}
-.ph-state-v b { color: var(--text); font-weight: 700; }
-.ph-state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.15); }
-.ph-state.is-busy .ph-state-dot { background: var(--primary); animation: me-pulse 1.4s infinite; }
-@keyframes me-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(var(--grad-a-rgb), 0.45); }
-  70% { box-shadow: 0 0 0 7px rgba(var(--grad-a-rgb), 0); }
-  100% { box-shadow: 0 0 0 0 rgba(var(--grad-a-rgb), 0); }
-}
-
-/* the old top bar and in-page hero are replaced by the header above */
-.topbar, .page-hero { display: none; }
-
-/* 5. Page motion: each block glides up out of a soft blur, one after another */
-@keyframes me-rise { from { opacity: 0; transform: translateY(8px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
-.page { animation: none; padding-top: 26px; }
-.page-body > div > * { animation: me-rise 0.55s var(--glide) both; }
-.page-body > div > :nth-child(1) { animation-delay: 0.04s; }
-.page-body > div > :nth-child(2) { animation-delay: 0.1s; }
-.page-body > div > :nth-child(3) { animation-delay: 0.16s; }
-.page-body > div > :nth-child(4) { animation-delay: 0.22s; }
-.page-body > div > :nth-child(n+5) { animation-delay: 0.27s; }
-.stat-row > .stat, .jt-stats > * { animation: me-rise 0.55s var(--glide) both; }
-.stat-row > :nth-child(2), .jt-stats > :nth-child(2) { animation-delay: 0.06s; }
-.stat-row > :nth-child(3), .jt-stats > :nth-child(3) { animation-delay: 0.12s; }
-.stat-row > :nth-child(4), .jt-stats > :nth-child(4) { animation-delay: 0.18s; }
-.stat-row > :nth-child(n+5) { animation-delay: 0.24s; }
-
-/* 6. Cards & controls ------------------------------------------------------ */
-.card { border-color: var(--hairline); border-radius: 18px; box-shadow: var(--edge), var(--lift-2); }
-.card-flat { box-shadow: var(--edge); }
-.card > .table-wrap .table th:first-child { border-top-left-radius: 18px; }
-.card > .table-wrap .table th:last-child { border-top-right-radius: 18px; }
-.card-head.has-ico { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
-.card-head.has-ico .card-title::before { display: none; }
-.card-ico {
-  width: 36px; height: 36px; border-radius: 11px; flex: none; display: grid; place-items: center; color: var(--primary);
-  background: linear-gradient(160deg, var(--surface) 20%, var(--primary-soft));
-  border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent); box-shadow: 0 2px 6px -2px rgba(var(--grad-a-rgb), 0.35);
-}
-.card-ico.sky { color: var(--accent); background: linear-gradient(160deg, var(--surface) 20%, var(--accent-soft)); border-color: var(--accent-line); box-shadow: 0 2px 6px -2px rgba(var(--grad-b-rgb), 0.35); }
-.card-ico.gold { color: var(--warning); background: linear-gradient(160deg, var(--surface) 20%, var(--warning-soft)); border-color: var(--warning-line); box-shadow: 0 2px 6px -2px rgba(184, 101, 10, 0.3); }
-
-.stat { border-color: var(--hairline); border-radius: 18px; box-shadow: var(--edge), var(--lift-2); }
-.stat:hover { box-shadow: var(--edge), var(--lift-3); }
-.stat-ico { width: 36px; height: 36px; border-radius: 11px; box-shadow: 0 2px 6px -3px color-mix(in srgb, var(--tone) 60%, transparent); }
-.stat-value { font-size: 30px; }
-
-.welcome { border-radius: 22px; box-shadow: 0 24px 48px -26px rgba(5, 120, 87, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
-
-/* buttons: depth on the main actions and a light sheen that sweeps across on hover */
-.btn-outline { border-color: var(--border-strong); box-shadow: var(--edge), var(--lift-1); }
-.btn-solid { overflow: hidden; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 16px -6px rgba(var(--grad-a-rgb), 0.65); }
-.btn-solid::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 30%; transform: skewX(-20deg); pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent); transition: left 0.7s ease;
-}
-.btn-solid:hover::after { left: 120%; }
-
-/* inputs: soft inset, crisp focus */
-.input { box-shadow: inset 0 1px 2px rgba(18, 21, 40, 0.04); }
-.input:focus { box-shadow: 0 0 0 4px rgba(var(--grad-a-rgb), 0.14), inset 0 1px 2px rgba(18, 21, 40, 0.03); }
-.segmented, .tabs { background: linear-gradient(180deg, var(--surface-3), var(--surface-2)); box-shadow: inset 0 1px 2px rgba(18, 21, 40, 0.06); border-color: var(--hairline); }
-.seg.is-active, .tab.is-active { box-shadow: 0 1px 2px rgba(18, 21, 40, 0.1), 0 2px 6px -2px rgba(18, 21, 40, 0.12), 0 0 0 1px rgba(18, 21, 40, 0.04); }
-
-/* tables: a gradient tick on the hovered row */
-.table-hover tbody tr td:first-child { position: relative; }
-.table-hover tbody tr:hover td:first-child::before {
-  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--side-accent);
-}
-.card-body .table-hover tbody tr:hover td:first-child::before { display: none; }
-
-/* GPU tiles light up with their load */
-.gpu { border-color: var(--hairline); background: linear-gradient(180deg, var(--surface), var(--surface-2)); box-shadow: var(--edge), var(--lift-1); }
-.gpu-meter { height: 4px; box-shadow: 0 0 8px rgba(var(--grad-a-rgb), 0.5); }
-.server-ico { width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(160deg, var(--surface) 20%, var(--primary-soft)); box-shadow: 0 2px 6px -2px rgba(var(--grad-a-rgb), 0.35); }
-
-.empty {
-  border-color: var(--border-strong);
-  background:
-    radial-gradient(420px 160px at 50% 0%, rgba(var(--grad-a-rgb), 0.07), transparent 70%),
-    radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 16px 16px, var(--surface-2);
-}
-
-/* 7. Jobs list: status tiles that filter, rows with a coloured edge --------- */
-.jt-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
-.jt-stat {
-  --c: var(--primary); --bg: var(--primary-soft);
-  position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px;
-  border: 1px solid var(--hairline); background: var(--surface); box-shadow: var(--edge), var(--lift-1);
-  cursor: pointer; text-align: left; font: inherit; color: var(--text);
-  transition: border-color 0.15s, box-shadow 0.2s, transform 0.2s var(--glide);
-}
-.jt-stat::after {
-  content: ""; position: absolute; right: -36px; top: -36px; width: 110px; height: 110px; border-radius: 50%; pointer-events: none;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c) 14%, transparent), transparent 70%);
-}
-.jt-stat:hover { transform: translateY(-2px); box-shadow: var(--edge), var(--lift-2); }
-.jt-stat.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 10px 24px -14px color-mix(in srgb, var(--c) 70%, transparent); }
-.jt-stat.run { --c: var(--accent); --bg: var(--accent-soft); }
-.jt-stat.ok { --c: var(--success); --bg: var(--success-soft); }
-.jt-stat.bad { --c: var(--error); --bg: var(--error-soft); }
-.jt-stat-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--bg); color: var(--c); flex: none; }
-.jt-stat b { display: block; font-family: var(--font-display); font-size: 26px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.jt-stat small { font-size: 12.5px; color: var(--text-2); font-weight: 550; }
-
-.jl-card { overflow: hidden; }
-.jl-bar { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; background: linear-gradient(180deg, var(--surface), var(--surface-2)); }
-.jl-search { position: relative; width: 280px; max-width: 100%; }
-.jl-search .icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
-.jl-search .input { padding-left: 34px; }
-.jl-count { font-size: 13px; color: var(--text-2); }
-.jl-count b { color: var(--text); }
-
-.jl-list { list-style: none; margin: 0; padding: 0; }
-.jl-row {
-  --c: var(--accent);
-  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center;
-  padding: 16px 18px 16px 20px; border-bottom: 1px solid var(--border); cursor: pointer; outline: none;
-  animation: me-rise 0.4s var(--glide) both; transition: background-color 0.15s;
-}
-.jl-row:last-child { border-bottom: 0; }
-.jl-row::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3.5px; border-radius: 0 4px 4px 0; background: var(--c); opacity: 0.9; transition: top 0.2s, bottom 0.2s; }
-.jl-row:hover, .jl-row:focus-visible { background: color-mix(in srgb, var(--c) 4%, var(--surface)); }
-.jl-row:hover::before, .jl-row:focus-visible::before { top: 6px; bottom: 6px; }
-.jl-row.ok { --c: var(--success); }
-.jl-row.warn { --c: var(--warning); }
-.jl-row.bad { --c: var(--error); }
-.jl-row.wait, .jl-row.off { --c: var(--border-strong); }
-.jl-ico {
-  width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none;
-  color: var(--c); background: color-mix(in srgb, var(--c) 11%, var(--surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent);
-}
-.jl-row.wait .jl-ico, .jl-row.off .jl-ico { color: var(--text-2); }
-.jl-row.run .jl-ico { animation: me-pulse 1.6s infinite; }
-.jl-main { display: grid; gap: 5px; min-width: 0; }
-.jl-top { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.jl-name { font-size: 15px; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
-.jl-id { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); background: var(--surface-3); padding: 1px 7px; border-radius: 6px; }
-.jl-path { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jl-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--text-2); }
-.jl-meta span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.jl-meta .icon { color: var(--text-3); }
-.jl-meta b { color: var(--text); font-weight: 600; }
-.jl-phase { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block !important; }
-.jl-side { display: flex; align-items: center; gap: 18px; }
-.jl-best { text-align: right; width: 110px; }
-.jl-best b { display: block; font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.jl-best.has b { background: var(--primary-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.jl-best small { font-size: 11px; color: var(--text-3); white-space: nowrap; }
-.jl-chips { display: grid; gap: 6px; justify-items: end; width: 150px; }
-.jl-go { color: var(--text-3); transition: transform 0.2s var(--glide), color 0.2s; }
-.jl-row:hover .jl-go { transform: translateX(3px); color: var(--primary); }
-
-/* 8. Small screens & reduced motion ---------------------------------------- */
-@media (max-width: 1100px) { .ph p { display: none; } .ph { padding: 14px 20px; min-height: 72px; } .ph::after { left: 20px; right: 20px; } }
-@media (max-width: 899px) {
-  .ph { gap: 12px; padding: 10px 14px; min-height: 62px; }
-  .ph-ico { width: 40px; height: 40px; border-radius: 12px; }
-  .ph h1 { font-size: 19px; }
-  .ph-state-v { display: none; }
-  .ph-state { padding-right: 10px; }
-  .jt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .jl-row { grid-template-columns: auto minmax(0, 1fr); }
-  .jl-side { grid-column: 2; justify-content: space-between; }
-  .jl-go { display: none; }
-}
-@media (max-width: 599px) { .ph-ico { display: none; } .jl-best { text-align: left; } }
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-slot, .sidebar *, .sb-ind { transition: none !important; }
-}
-
-/* 9. Large screens: wider than 1800px, everything is drawn 12% larger (text, spacing and icons together,
-   so proportions stay the same), as in the reference app. Change --zoom to tune it.
-   --vh is one viewport-height unit in zoomed pixels, so full-height areas still fit the window exactly. */
-@media (min-width: 1800px) {
-  html { --zoom: 1.12; zoom: var(--zoom); --vh: calc(1vh / var(--zoom)); --vw: calc(1vw / var(--zoom)); }
-}
-.shell { min-height: calc(100 * var(--vh, 1vh)); }
-.sidebar-slot { height: calc(100 * var(--vh, 1vh)); }
-.login { min-height: calc(100 * var(--vh, 1vh)); }
-
-/* 10. Logo "Peak M" motion (see Logo.tsx). Slow, soft and always on; the global reduced-motion rule in app.css stops it.
-   The M keeps drawing itself, holding and erasing (below); a shine crosses the tile every 9 s and "Eval" flows
-   between emerald and sky. */
-.pm .pm-m { stroke-opacity: 0.92; }
-.pm .pm-glow { stroke-opacity: 0; stroke-dasharray: 16 184; filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.9)); }
-.pm .pm-spark, .pm .pm-ring { transform-box: fill-box; transform-origin: center; }
-.pm .pm-ring { opacity: 0; }
-.pm .pm-shine { transform-box: view-box; transform-origin: 0 0; transform: translateX(-10px) rotate(20deg); }
-
-/* one 9 s cycle, repeated forever: draw the M, raise the line, pop the spark, hold (the spark breathes and a light
-   glides along the M), then erase in reverse (spark, line, M) and draw again */
-.pm.is-animated .pm-m { stroke-dasharray: 100; animation: pm-m 9s var(--glide) infinite both; }
-.pm.is-animated .pm-rise { stroke-dasharray: 100; animation: pm-rise 9s ease-in-out infinite both; }
-.pm.is-animated .pm-spark { animation: pm-spark 9s ease-in-out infinite both; }
-.pm.is-animated .pm-ring { animation: pm-ring 9s ease-out infinite both; }
-.pm.is-animated .pm-glow { animation: pm-glide 9s ease-in-out infinite both; }
-.pm.is-animated .pm-shine { animation: pm-shine 9s ease-in-out 3s infinite both; }
-@keyframes pm-m {
-  0% { stroke-dashoffset: 100; }
-  14%, 82% { stroke-dashoffset: 0; }
-  96%, 100% { stroke-dashoffset: 100; }
-}
-@keyframes pm-rise {
-  0%, 13% { stroke-dashoffset: 100; }
-  19%, 76% { stroke-dashoffset: 0; }
-  81%, 100% { stroke-dashoffset: 100; }
-}
-@keyframes pm-spark {
-  0%, 18% { transform: scale(0); }
-  22% { transform: scale(1.25); }
-  25% { transform: scale(1); }
-  40% { transform: scale(1.14); }
-  55% { transform: scale(1); }
-  68% { transform: scale(1.14); }
-  72% { transform: scale(1); }
-  76%, 100% { transform: scale(0); }
-}
-@keyframes pm-ring {
-  0%, 24% { opacity: 0; transform: scale(1); }
-  25% { opacity: 0.7; transform: scale(1); }
-  45%, 100% { opacity: 0; transform: scale(2.3); }
-}
-@keyframes pm-glide {
-  0%, 30% { stroke-dashoffset: 16; stroke-opacity: 0; }
-  34% { stroke-opacity: 1; }
-  62% { stroke-dashoffset: -100; stroke-opacity: 1; }
-  66%, 100% { stroke-dashoffset: -100; stroke-opacity: 0; }
-}
-@keyframes pm-shine { 0% { transform: translateX(-10px) rotate(20deg); } 40%, 100% { transform: translateX(80px) rotate(20deg); } }
-
-/* the wordmark: "Eval" flows slowly between emerald and sky */
-.logo.is-animated .logo-grad {
-  background: linear-gradient(90deg, #059669, #10B981 25%, #0EA5E9 50%, #10B981 75%, #059669);
-  background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: pm-flow 8s ease-in-out infinite alternate;
-}
-@keyframes pm-flow { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
-.logo:hover .logo-mark { transform: rotate(-3deg) scale(1.04); }
-
-/* 11. Recipes page: "Waiting for approval" comes first as its own full-width card, with the recipes to approve
-   laid out side by side; the library table follows at full width. */
-.recipes-page > .col { grid-column: span 12; }
-.recipes-page > .col:last-child { order: -1; }
-.rt-drafts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.recipes-page .table td { vertical-align: middle; }
-.recipes-page .panel .btn { flex: none; }
-
-/* the recipe and report tables: a titled card, airy rows with a small badge, a verified-setups meter, image pills and a
-   gradient edge on the hovered row */
-.rt-card { overflow: hidden; }
-.rt-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border);
-  background: radial-gradient(420px 120px at 100% 0%, rgba(var(--grad-b-rgb), 0.07), transparent 70%), var(--surface); }
-.rt-title { font-family: var(--font-display); font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
-.table.rt th { background: linear-gradient(180deg, var(--surface-2), var(--surface-3)); padding: 10px 16px; font-size: 10.5px; letter-spacing: 0.09em;
-  color: var(--text-2); border-bottom: 1px solid var(--border); }
-.card > .table-wrap .table.rt th:first-child, .card > .table-wrap .table.rt th:last-child { border-radius: 0; }
-.table.rt th:first-child, .table.rt td:first-child { padding-left: 20px; }
-.table.rt th:last-child, .table.rt td:last-child { padding-right: 20px; }
-.table.rt td { padding: 14px 16px; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); transition: background-color 0.18s; }
-.table.rt tbody tr { animation: me-rise 0.45s var(--glide) both; }
-.table.rt tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
-.table.rt tbody tr:hover td { background: color-mix(in srgb, var(--primary) 5%, var(--surface)); }
-.table.rt tbody tr td:first-child { position: relative; }
-.table.rt tbody tr td:first-child::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0;
-  background: var(--side-accent); opacity: 0; transform: scaleY(0.4); transition: opacity 0.2s, transform 0.25s var(--glide); }
-.table.rt tbody tr:hover td:first-child::before { opacity: 1; transform: none; }
-.table.rt tbody tr.is-off td { opacity: 0.6; }
-.rt-fam { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.rt-mono { width: 30px; height: 30px; border-radius: 6px; flex: none; display: grid; place-items: center; font-family: var(--font-display);
-  font-size: 11.5px; font-weight: 700; letter-spacing: 0.02em; color: #fff; background: var(--primary-grad);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 10px -5px rgba(var(--grad-a-rgb), 0.75); transition: transform 0.3s var(--glide); }
-.table.rt tbody tr:hover .rt-mono { transform: rotate(-4deg) scale(1.06); }
-.rt-mono.sky { background: linear-gradient(135deg, #0EA5E9, #10B981); }
-.rt-name { font-weight: 650; font-size: 14px; color: var(--text); max-width: 220px; }
-.rt-sub { font-size: 11.5px; color: var(--text-3); max-width: 220px; }
-.rt-meter { display: grid; gap: 6px; min-width: 120px; }
-.rt-meter-t { display: flex; align-items: baseline; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
-.rt-meter-t b { font-size: 14px; color: var(--text); }
-.rt-track { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; box-shadow: inset 0 1px 2px rgba(18, 21, 40, 0.08); }
-.rt-track i { display: block; height: 100%; border-radius: 99px; background: var(--primary-grad); transform-origin: left; animation: rt-grow 0.9s var(--glide) 0.2s both; }
-@keyframes rt-grow { from { transform: scaleX(0); } }
-.rt-image { display: inline-block; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
-  font-family: var(--mono); font-size: 11.5px; color: var(--text); padding: 3px 9px; border-radius: 7px;
-  background: var(--surface-3); border: 1px solid var(--border); }
-.rt-image.is-default { color: var(--text-3); background: transparent; border-style: dashed; }
-.rt-date { font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.table.rt td.right .rt-sub { margin-left: auto; }
-
-/* Reports: the summary of each report as plain, neutral pill chips ("GPU util 71%") that wrap neatly */
-.rt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.rt-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 999px; white-space: nowrap;
-  font-size: 12px; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); }
-.rt-chip b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.rt-chip.mono { font-family: var(--mono); font-size: 11px; }
-.rt-chip.more { border-style: dashed; color: var(--text-3); }
-.rt-big { font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--text); }
-.table.rt.table-hover tbody tr:hover td:first-child::before { top: 10px; bottom: 10px; }
-.table.rt td .btn-group { box-shadow: var(--lift-1); border-radius: 9px; }
-
-
-
-/* ===== FILE: src/ui/index.tsx ===== */
-// The app's own UI kit: small components over hand-written CSS (src/styles). It replaces @mui/material.
-// Every component takes className and style, so a page can add a one-off touch without new CSS.
-import {
-  forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore,
-  type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ChangeEvent, type CSSProperties, type HTMLAttributes,
-  type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes,
-} from "react";
-import { createPortal } from "react-dom";
-import { Link as RouterLink } from "react-router-dom";
-import { CheckCircleIcon, ErrorIcon, InfoIcon, WarningIcon } from "./icons";
-
-export const cx = (...parts: (string | false | null | undefined | 0)[]) => parts.filter(Boolean).join(" ");
-
-// ---------------------------------------------------------------- hooks
-
-/** A CSS media query as React state (replaces MUI's useMediaQuery). */
-export function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      const m = window.matchMedia(query);
-      m.addEventListener("change", cb);
-      return () => m.removeEventListener("change", cb);
-    },
-    () => window.matchMedia(query).matches,
-    () => false,
-  );
-}
-
-/** Breakpoints, same as the CSS: sm 600px, md 900px, lg 1200px. */
-export const BP = { sm: 600, md: 900, lg: 1200 } as const;
-export const useUp = (bp: keyof typeof BP) => useMediaQuery(`(min-width: ${BP[bp]}px)`);
-/** The app is light mode only; kept so chart code can still ask. */
-export const useDark = (): boolean => false;
-
-// ---------------------------------------------------------------- layout
-
-type Gap = 0 | 2 | 4 | 6 | 8 | 10 | 12 | 16 | 20 | 24 | 32;
-interface FlexProps extends HTMLAttributes<HTMLDivElement> {
-  gap?: Gap; align?: CSSProperties["alignItems"]; justify?: CSSProperties["justifyContent"]; wrap?: boolean;
-}
-
-/** Horizontal flex row (items centred by default). */
-export function Row({ gap = 8, align = "center", justify, wrap, className, style, ...rest }: FlexProps) {
-  return <div className={cx("row", wrap && "wrap", className)} style={{ gap, alignItems: align, justifyContent: justify, ...style }} {...rest} />;
-}
-
-/** Vertical flex column. */
-export function Stack({ gap = 8, align, justify, className, style, ...rest }: FlexProps) {
-  return <div className={cx("stack", className)} style={{ gap, alignItems: align, justifyContent: justify, ...style }} {...rest} />;
-}
-
-/** A 12-column responsive grid; put <Col xs md lg> inside. */
-export function Grid({ gap = 16, className, style, ...rest }: HTMLAttributes<HTMLDivElement> & { gap?: number }) {
-  return <div className={cx("grid12", className)} style={{ gap, ...style }} {...rest} />;
-}
-type Span = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
-export function Col({ xs = 12, sm, md, lg, className, ...rest }: HTMLAttributes<HTMLDivElement> & { xs?: Span; sm?: Span; md?: Span; lg?: Span }) {
-  return <div className={cx(`c-${xs}`, sm && `sm-${sm}`, md && `md-${md}`, lg && `lg-${lg}`, "col", className)} {...rest} />;
-}
-
-/** Text with the kit's sizes and tones: size sm = 13px body, xs = 12px caption. */
-export function Text({ as: As = "div", size, tone, weight, className, ...rest }: HTMLAttributes<HTMLElement> & {
-  as?: "div" | "span" | "p"; size?: "sm" | "xs" | "md"; tone?: "muted" | "faint" | "success" | "error" | "warning" | "info" | "primary";
-  weight?: 500 | 600 | 700;
-}) {
-  const toneCls = tone === "muted" || tone === "faint" ? tone : tone ? `c-${tone}` : undefined;
-  return <As className={cx(size === "sm" ? "text-sm" : size === "xs" ? "text-xs" : undefined, toneCls, weight && `fw-${weight}`, className)} {...rest} />;
-}
-
-export const Spacer = () => <div className="grow" />;
-export const Divider = ({ className, style }: { className?: string; style?: CSSProperties }) => <hr className={cx("divider", className)} style={style} />;
-
-// ---------------------------------------------------------------- surfaces
-
-export function Card({ className, flat, ...rest }: HTMLAttributes<HTMLDivElement> & { flat?: boolean }) {
-  return <div className={cx("card", flat && "card-flat", className)} {...rest} />;
-}
-export function CardBody({ className, as: As = "div", ...rest }: HTMLAttributes<HTMLElement> & { as?: "div" | "form" } & { onSubmit?: (e: React.FormEvent<HTMLFormElement>) => void; noValidate?: boolean }) {
-  return <As className={cx("card-body", className)} {...(rest as HTMLAttributes<HTMLElement>)} />;
-}
-
-/** Card heading: a title, an optional muted line under it and actions on the right. */
-/** With `icon`, the title gets an icon tile on its left and a rule underneath (iconTone: "sky" or "gold" recolours the tile). */
-export function CardHeader({ title, sub, right, className, icon, iconTone }: {
-  title: ReactNode; sub?: ReactNode; right?: ReactNode; className?: string; icon?: ReactNode; iconTone?: "sky" | "gold";
-}) {
-  if (icon) {
-    return (
-      <div className={cx("card-head has-ico", className)}>
-        <span className={cx("card-ico", iconTone)}>{icon}</span>
-        <div className="grow minw0">
-          <div className="card-title">{title}</div>
-          {sub && <div className="text-sm muted truncate">{sub}</div>}
-        </div>
-        {right}
-      </div>
-    );
-  }
-  return (
-    <div className={cx("card-head", className)}>
-      <div className="row" style={{ gap: 8 }}>
-        <div className="card-title grow">{title}</div>
-        {right}
-      </div>
-      {sub && <div className="text-sm muted" style={{ marginTop: 2 }}>{sub}</div>}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- buttons & links
-
-export type ButtonVariant = "solid" | "outline" | "ghost" | "soft" | "danger";
-interface ButtonOwnProps {
-  variant?: ButtonVariant; size?: "sm" | "md" | "lg"; fullWidth?: boolean; startIcon?: ReactNode; endIcon?: ReactNode;
-  /** Router path: renders a react-router link. */
-  to?: string;
-  /** Plain URL: renders an <a>. */
-  href?: string; target?: string; rel?: string; download?: boolean | string;
-}
-type ButtonProps = ButtonOwnProps & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type"> & { type?: "button" | "submit" | "reset" };
-
-export function Button({ variant = "ghost", size = "md", fullWidth, startIcon, endIcon, to, href, target, rel, download,
-  className, children, type = "button", disabled, ...rest }: ButtonProps) {
-  const cls = cx("btn", `btn-${variant}`, `btn-${size}`, fullWidth && "btn-block", disabled && "is-disabled", className);
-  const inner = <>{startIcon && <span className="btn-icon">{startIcon}</span>}{children}{endIcon && <span className="btn-icon">{endIcon}</span>}</>;
-  if (to && !disabled) return <RouterLink to={to} className={cls} onClick={rest.onClick as never} title={rest.title} style={rest.style}>{inner}</RouterLink>;
-  if (href && !disabled)
-    return <a href={href} target={target} rel={rel} download={download} className={cls} title={rest.title} style={rest.style}
-      onClick={rest.onClick as never}>{inner}</a>;
-  return <button type={type} className={cls} disabled={disabled} {...rest}>{inner}</button>;
-}
-
-export function IconButton({ className, label, size = "md", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; size?: "sm" | "md" }) {
-  return <button type="button" aria-label={label} title={label} className={cx("icon-btn", `icon-btn-${size}`, className)} {...rest} />;
-}
-
-export function ButtonGroup({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cx("btn-group", className)} role="group" {...rest} />;
-}
-
-/** A text link: `to` for app routes, `href` for anything else (external links open in a new tab). */
-export function Link({ to, href, className, external, children, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { to?: string; external?: boolean }) {
-  if (to) return <RouterLink to={to} className={cx("link", className)} {...rest}>{children}</RouterLink>;
-  const ext = external ?? /^https?:/.test(href ?? "");
-  return <a href={href} className={cx("link", className)} {...(ext ? { target: "_blank", rel: "noopener" } : {})} {...rest}>{children}</a>;
-}
-
-/** Looks like a link, acts as a button. */
-export function LinkButton({ className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" className={cx("link link-btn", className)} {...rest} />;
-}
-
-// ---------------------------------------------------------------- feedback
-
-export type Tone = "neutral" | "primary" | "info" | "success" | "warning" | "error" | "accent";
-
-export function Badge({ tone = "neutral", variant = "soft", size = "md", className, children, label, mono, ...rest }:
-  HTMLAttributes<HTMLSpanElement> & { tone?: Tone; variant?: "soft" | "outline" | "solid"; size?: "sm" | "md"; label?: ReactNode; mono?: boolean }) {
-  return (
-    <span className={cx("badge", `badge-${tone}`, `badge-${variant}`, size === "sm" && "badge-sm", mono && "mono", className)} {...rest}>
-      {variant !== "outline" && tone !== "neutral" && size !== "sm" && <span className="badge-dot" />}
-      {label ?? children}
-    </span>
-  );
-}
-
-const ALERT_ICON = { info: InfoIcon, success: CheckCircleIcon, warning: WarningIcon, error: ErrorIcon };
-export function Alert({ tone = "info", title, className, children, icon = true, ...rest }:
-  Omit<HTMLAttributes<HTMLDivElement>, "title"> & { tone?: "info" | "success" | "warning" | "error"; title?: ReactNode; icon?: boolean }) {
-  const I = ALERT_ICON[tone];
-  return (
-    <div role={tone === "error" ? "alert" : "status"} className={cx("alert", `alert-${tone}`, className)} {...rest}>
-      {icon && <I size={18} className="alert-icon" />}
-      <div className="alert-body">{title && <div className="alert-title">{title}</div>}{children}</div>
-    </div>
-  );
-}
-
-export function Spinner({ size = 22, className, style }: { size?: number; className?: string; style?: CSSProperties }) {
-  return <span className={cx("spinner", className)} style={{ width: size, height: size, ...style }} role="progressbar" aria-label="Loading" />;
-}
-
-/** A centred spinner block, for a page or card that is still loading. */
-export function Loading({ pad = 48, full }: { pad?: number; full?: boolean }) {
-  return <div className="center" style={{ padding: pad, minHeight: full ? "calc(100 * var(--vh, 1vh))" : undefined }}><Spinner size={28} /></div>;
-}
-
-export function Empty({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
-  return <div className={cx("empty", className)} style={style}>{children}</div>;
-}
-
-// ---------------------------------------------------------------- tabs & segmented
-
-export function Tabs<T extends string>({ value, onChange, items, className }: {
-  value: T; onChange: (v: T) => void; items: { value: T; label: ReactNode; icon?: ReactNode }[]; className?: string;
-}) {
-  return (
-    <div className={cx("tabs", className)} role="tablist">
-      {items.map((it) => (
-        <button key={it.value} type="button" role="tab" aria-selected={it.value === value}
-          className={cx("tab", it.value === value && "is-active")} onClick={() => onChange(it.value)}>
-          {it.icon}{it.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export function Segmented<T extends string>({ value, onChange, items, size = "md", className }: {
-  value: T; onChange: (v: T) => void; items: { value: T; label: ReactNode; title?: string }[]; size?: "sm" | "md"; className?: string;
-}) {
-  return (
-    <div className={cx("segmented", size === "sm" && "segmented-sm", className)} role="radiogroup">
-      {items.map((it) => (
-        <button key={it.value} type="button" role="radio" aria-checked={it.value === value} title={it.title}
-          className={cx("seg", it.value === value && "is-active")} onClick={() => onChange(it.value)}>{it.label}</button>
-      ))}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- form fields
-
-interface FieldShell { label?: ReactNode; helperText?: ReactNode; error?: boolean; fullWidth?: boolean; className?: string; style?: CSSProperties; size?: "sm" | "md" }
-
-function Shell({ id, label, helperText, error, fullWidth = true, className, style, children }: FieldShell & { id: string; children: ReactNode }) {
-  return (
-    <div className={cx("field", fullWidth && "field-block", error && "has-error", className)} style={style}>
-      {label && <label className="field-label" htmlFor={id}>{label}</label>}
-      {children}
-      {helperText !== undefined && helperText !== " " && <div className="field-help">{helperText}</div>}
-    </div>
-  );
-}
-
-type InputProps = FieldShell & Omit<InputHTMLAttributes<HTMLInputElement>, "size" | "className" | "style"> & { inputStyle?: CSSProperties };
-export const TextField = forwardRef<HTMLInputElement, InputProps>(function TextField(
-  { label, helperText, error, fullWidth, className, style, size = "md", inputStyle, id, ...rest }, ref) {
-  const auto = useId();
-  const fid = id ?? auto;
-  return (
-    <Shell id={fid} label={label} helperText={helperText} error={error} fullWidth={fullWidth} className={className} style={style}>
-      <input ref={ref} id={fid} className={cx("input", size === "sm" && "input-sm")} aria-invalid={error || undefined} style={inputStyle} {...rest} />
-    </Shell>
-  );
-});
-
-type AreaProps = FieldShell & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "className" | "style"> & { inputStyle?: CSSProperties };
-export function TextArea({ label, helperText, error, fullWidth, className, style, inputStyle, id, ...rest }: AreaProps) {
-  const auto = useId();
-  const fid = id ?? auto;
-  return (
-    <Shell id={fid} label={label} helperText={helperText} error={error} fullWidth={fullWidth} className={className} style={style}>
-      <textarea id={fid} className="input textarea" aria-invalid={error || undefined} style={inputStyle} {...rest} />
-    </Shell>
-  );
-}
-
-type SelectProps = FieldShell & Omit<SelectHTMLAttributes<HTMLSelectElement>, "size" | "className" | "style"> & {
-  options?: { value: string | number; label: ReactNode }[];
-};
-/** A native <select>, styled. Pass `options`, or <option> children. */
-export function Select({ label, helperText, error, fullWidth, className, style, size = "md", options, children, id, ...rest }: SelectProps) {
-  const auto = useId();
-  const fid = id ?? auto;
-  return (
-    <Shell id={fid} label={label} helperText={helperText} error={error} fullWidth={fullWidth} className={className} style={style}>
-      <div className="select-wrap">
-        <select id={fid} className={cx("input select", size === "sm" && "input-sm")} aria-invalid={error || undefined} {...rest}>
-          {options ? options.map((o) => <option key={String(o.value)} value={o.value}>{o.label as string}</option>) : children}
-        </select>
-      </div>
-    </Shell>
-  );
-}
-
-export function Switch({ checked, onChange, label, disabled, className }: {
-  checked: boolean; onChange: (e: ChangeEvent<HTMLInputElement>) => void; label?: ReactNode; disabled?: boolean; className?: string;
-}) {
-  return (
-    <label className={cx("switch", disabled && "is-disabled", className)}>
-      <input type="checkbox" role="switch" checked={checked} onChange={onChange} disabled={disabled} />
-      <span className="switch-track"><span className="switch-thumb" /></span>
-      {label && <span className="switch-label">{label}</span>}
-    </label>
-  );
-}
-
-export function Checkbox({ label, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label?: ReactNode }) {
-  return (
-    <label className={cx("check", className)} onClick={(e) => e.stopPropagation()}>
-      <input type="checkbox" {...rest} />
-      <span className="check-box" />
-      {label && <span>{label}</span>}
-    </label>
-  );
-}
-
-export function Radio({ label, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label?: ReactNode }) {
-  return (
-    <label className={cx("check radio", className)}>
-      <input type="radio" {...rest} />
-      <span className="check-box" />
-      {label && <span>{label}</span>}
-    </label>
-  );
-}
-
-// ---------------------------------------------------------------- tooltip & collapse
-
-/** The CSS zoom on <html> (1.12 on screens wider than 1800px, see rich.css; otherwise 1). */
-export function pageZoom(): number {
-  const z = parseFloat(getComputedStyle(document.documentElement).zoom);
-  return Number.isFinite(z) && z > 0 ? z : 1;
-}
-
-/** Hover / focus tooltip, drawn in a portal so tables and scroll boxes never clip it. */
-export function Tooltip({ title, children, block, placement = "top", className, style }: {
-  title: ReactNode; children: ReactNode; block?: boolean; placement?: "top" | "bottom"; className?: string; style?: CSSProperties;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const tip = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ left: number; top: number; below: boolean } | null>(null);
-  useLayoutEffect(() => {
-    if (!open || !ref.current || !tip.current) return;
-    // on wide screens the page is drawn with CSS zoom (rich.css); measured boxes are in screen pixels,
-    // positions are set in page pixels, so convert back
-    const z = pageZoom();
-    const sr = ref.current.getBoundingClientRect();
-    const st = tip.current.getBoundingClientRect();
-    const r = { top: sr.top / z, bottom: sr.bottom / z, left: sr.left / z, width: sr.width / z };
-    const t = { width: st.width / z, height: st.height / z };
-    const below = placement === "bottom" || r.top - t.height - 10 < 0;
-    const left = Math.min(window.innerWidth / z - t.width - 8, Math.max(8, r.left + r.width / 2 - t.width / 2));
-    setPos({ left, top: below ? r.bottom + 8 : r.top - t.height - 8, below });
-  }, [open, placement, title]);
-  useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    window.addEventListener("scroll", close, true);
-    return () => window.removeEventListener("scroll", close, true);
-  }, [open]);
-  if (title === null || title === undefined || title === "" || title === false) return <>{children}</>;
-  const show = () => { setPos(null); setOpen(true); };
-  return (
-    <span ref={ref} className={cx(block ? "tip-anchor-block" : "tip-anchor", className)} style={style}
-      onMouseEnter={show} onMouseLeave={() => setOpen(false)} onFocus={show} onBlur={() => setOpen(false)}>
-      {children}
-      {open && createPortal(
-        <div ref={tip} role="tooltip" className={cx("tooltip", pos?.below && "is-below")}
-          style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}>{title}</div>,
-        document.body)}
-    </span>
-  );
-}
-
-/** Shows its children when open, with a short fade-and-slide. */
-export function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
-  return open ? <div className="collapse-in">{children}</div> : null;
-}
-
-// ---------------------------------------------------------------- misc
-
-export function Avatar({ children, size = 32, className }: { children: ReactNode; size?: number; className?: string }) {
-  return <span className={cx("avatar", className)} style={{ width: size, height: size, fontSize: size * 0.38 }}>{children}</span>;
-}
-
-/** Slide-in panel from the left with a backdrop (mobile navigation). */
-export function Drawer({ open, onClose, children, width = 260 }: { open: boolean; onClose: () => void; children: ReactNode; width?: number }) {
-  useEffect(() => {
-    if (!open) return;
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [open, onClose]);
-  return createPortal(
-    <div className={cx("drawer", open && "is-open")} aria-hidden={!open}>
-      <div className="drawer-backdrop" onClick={onClose} />
-      <div className="drawer-panel" style={{ width }}>{children}</div>
-    </div>,
-    document.body,
-  );
-}
-
-/** Table inside a horizontal scroll box. */
-export function Table({ className, dense, hover, wrapClassName, style, ...rest }:
-  HTMLAttributes<HTMLTableElement> & { dense?: boolean; hover?: boolean; wrapClassName?: string }) {
-  return (
-    <div className={cx("table-wrap", wrapClassName)}>
-      <table className={cx("table", dense && "table-dense", hover && "table-hover", className)} style={style} {...rest} />
-    </div>
-  );
-}
-
-
-
-
-/* ===== FILE: src/ui/icons.tsx ===== */
-// Lightweight inline SVG icons (24×24, 1.75 stroke, currentColor). They replace @mui/icons-material:
-// each is a tiny component, so only the icons a page uses end up in its bundle.
-import type { CSSProperties, ReactNode } from "react";
-
-export interface IconProps {
-  size?: number;
-  className?: string;
-  style?: CSSProperties;
-  title?: string;
-}
-
-function make(paths: ReactNode, fill = false) {
-  return function Icon({ size = 18, className, style, title }: IconProps) {
-    return (
-      <svg width={size} height={size} viewBox="0 0 24 24" fill={fill ? "currentColor" : "none"} stroke={fill ? "none" : "currentColor"}
-        strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className={`icon${className ? ` ${className}` : ""}`}
-        style={style} aria-hidden={title ? undefined : true} role={title ? "img" : undefined}>
-        {title && <title>{title}</title>}
-        {paths}
-      </svg>
-    );
-  };
-}
-
-export const MenuIcon = make(<><path d="M4 7h16" /><path d="M4 12h16" /><path d="M4 17h16" /></>);
-export const CloseIcon = make(<><path d="M6 6l12 12" /><path d="M18 6L6 18" /></>);
-export const DashboardIcon = make(<><rect x="3.5" y="3.5" width="7" height="9" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="5" rx="1.5" /><rect x="13.5" y="11.5" width="7" height="9" rx="1.5" /><rect x="3.5" y="15.5" width="7" height="5" rx="1.5" /></>);
-export const AddCircleIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M12 8.5v7" /><path d="M8.5 12h7" /></>);
-export const ListIcon = make(<><path d="M9 7h11" /><path d="M9 12h11" /><path d="M9 17h11" /><circle cx="5" cy="7" r=".9" fill="currentColor" /><circle cx="5" cy="12" r=".9" fill="currentColor" /><circle cx="5" cy="17" r=".9" fill="currentColor" /></>);
-export const ExploreIcon = make(<><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /><path d="M8.5 11h5" /><path d="M11 8.5v5" /></>);
-export const InsightsIcon = make(<><path d="M4 19h16" /><path d="M6 15l4-5 3 3 5-7" /><circle cx="18" cy="6" r="1.2" fill="currentColor" /></>);
-export const DocumentIcon = make(<><path d="M14 3.5H7.5A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V7.5z" /><path d="M14 3.5V7.5h4" /><path d="M9 12.5h6" /><path d="M9 16h6" /></>);
-export const BookIcon = make(<><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v15H5.5A1.5 1.5 0 0 0 4 20.5z" /><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v15h5.5a1.5 1.5 0 0 1 1.5 1.5z" /></>);
-export const SettingsIcon = make(<><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></>);
-export const LogoutIcon = make(<><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15" /><path d="M10 16l-4-4 4-4" /><path d="M6 12h10" /></>);
-export const InfoIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5" /><circle cx="12" cy="8" r=".6" fill="currentColor" /></>);
-export const CheckCircleIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M8.5 12.2l2.4 2.4 4.6-4.9" /></>);
-export const ErrorIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5v5.5" /><circle cx="12" cy="16.2" r=".6" fill="currentColor" /></>);
-export const CancelIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M9.2 9.2l5.6 5.6" /><path d="M14.8 9.2l-5.6 5.6" /></>);
-export const WarningIcon = make(<><path d="M10.3 4.3L3 17.5A2 2 0 0 0 4.7 20.5h14.6a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z" /><path d="M12 9.5v4" /><circle cx="12" cy="16.8" r=".6" fill="currentColor" /></>);
-export const SearchIcon = make(<><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></>);
-export const RemoveCircleIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M8.5 12h7" /></>);
-export const PlayCircleIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M10.5 9v6l4.5-3z" /></>);
-export const TrophyIcon = make(<><path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M16 5.5h2.5a1.5 1.5 0 0 1 0 3.5H16" /><path d="M8 5.5H5.5a1.5 1.5 0 0 0 0 3.5H8" /><path d="M12 13v3.5" /><path d="M8.5 20h7" /><path d="M9.5 16.5h5V20h-5z" /></>);
-export const FlagIcon = make(<><path d="M5 21V4.5" /><path d="M5 4.5h11l-2 4 2 4H5" /></>);
-export const HistoryIcon = make(<><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" /><path d="M3.5 4.5V8h3.5" /><path d="M12 8v4.5l3 2" /></>);
-export const VerifiedIcon = make(<><path d="M12 3l2.2 1.6 2.7-.1.9 2.6 2.2 1.6-.8 2.6.8 2.6-2.2 1.6-.9 2.6-2.7-.1L12 21l-2.2-1.6-2.7.1-.9-2.6L4 15.3l.8-2.6L4 10.1l2.2-1.6.9-2.6 2.7.1z" /><path d="M8.8 12.2l2.2 2.2 4.2-4.4" /></>);
-export const ExpandMoreIcon = make(<path d="M6.5 9.5l5.5 5.5 5.5-5.5" />);
-export const ExpandLessIcon = make(<path d="M6.5 14.5L12 9l5.5 5.5" />);
-export const ChevronRightIcon = make(<path d="M9.5 6.5l5.5 5.5-5.5 5.5" />);
-export const ChevronLeftIcon = make(<path d="M14.5 6.5L9 12l5.5 5.5" />);
-export const RobotIcon = make(<><rect x="4.5" y="8" width="15" height="11" rx="3" /><path d="M12 4.5V8" /><circle cx="12" cy="4" r=".9" fill="currentColor" /><circle cx="9.2" cy="13" r="1.1" fill="currentColor" /><circle cx="14.8" cy="13" r="1.1" fill="currentColor" /><path d="M9.5 16.3h5" /><path d="M2.5 12.5v2.5" /><path d="M21.5 12.5v2.5" /></>);
-export const RocketIcon = make(<><path d="M14 4.5c3-1 5.5-1 5.5-1s0 2.5-1 5.5L13 14.5 9.5 11z" /><path d="M9.5 11L6 10.5 8.5 8h4" /><path d="M13 14.5l.5 3.5 2.5-2.5v-4" /><path d="M7 17c-1 .5-2 2.5-2 2.5s2-1 2.5-2" /><circle cx="15.5" cy="8.5" r="1.2" /></>);
-export const ColumnsIcon = make(<><rect x="3.5" y="4.5" width="17" height="15" rx="1.5" /><path d="M9.2 4.5v15" /><path d="M14.8 4.5v15" /></>);
-export const MemoryIcon = make(<><rect x="6" y="6" width="12" height="12" rx="1.5" /><rect x="9.5" y="9.5" width="5" height="5" rx=".5" /><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" /></>);
-export const BuildIcon = make(<path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L4 17v3h3l5.5-5.5a4 4 0 0 0 5.2-5.2l-2.5 2.5-2.5-.5-.5-2.5z" />);
-export const TuneIcon = make(<><path d="M4 7h9" /><path d="M17 7h3" /><circle cx="15" cy="7" r="2" /><path d="M4 17h3" /><path d="M11 17h9" /><circle cx="9" cy="17" r="2" /></>);
-export const GitHubIcon = make(<path d="M12 2.5a9.5 9.5 0 0 0-3 18.5c.48.09.65-.2.65-.46v-1.6c-2.64.57-3.2-1.27-3.2-1.27-.43-1.1-1.06-1.4-1.06-1.4-.86-.59.07-.58.07-.58.96.07 1.46.98 1.46.98.85 1.45 2.22 1.03 2.76.79.09-.62.33-1.03.6-1.27-2.1-.24-4.32-1.05-4.32-4.7 0-1.03.37-1.88.98-2.54-.1-.24-.43-1.21.09-2.52 0 0 .8-.26 2.62.97a9.1 9.1 0 0 1 4.77 0c1.82-1.23 2.62-.97 2.62-.97.52 1.31.19 2.28.09 2.52.61.66.98 1.51.98 2.54 0 3.66-2.23 4.46-4.35 4.7.34.3.65.88.65 1.78v2.64c0 .26.17.56.66.46A9.5 9.5 0 0 0 12 2.5z" />, true);
-export const ArticleIcon = make(<><rect x="4.5" y="3.5" width="15" height="17" rx="1.5" /><path d="M8 8h8" /><path d="M8 12h8" /><path d="M8 16h5" /></>);
-export const LightbulbIcon = make(<><path d="M9 17.5h6" /><path d="M10 20.5h4" /><path d="M12 3.5a5.5 5.5 0 0 0-3.2 10c.5.4.7.9.7 1.5v.5h5v-.5c0-.6.3-1.1.7-1.5A5.5 5.5 0 0 0 12 3.5z" /></>);
-export const EditIcon = make(<><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z" /><path d="M14 8l3 3" /></>);
-export const UploadIcon = make(<><path d="M14 3.5H7.5A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V7.5z" /><path d="M14 3.5V7.5h4" /><path d="M12 17v-6" /><path d="M9.5 13.5L12 11l2.5 2.5" /></>);
-export const DownloadIcon = make(<><path d="M12 4v11" /><path d="M7.5 10.5L12 15l4.5-4.5" /><path d="M5 20h14" /></>);
-export const CopyIcon = make(<><rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" /></>);
-export const CheckIcon = make(<path d="M5 12.5l4.5 4.5L19 7.5" />);
-export const ExternalIcon = make(<><path d="M14 4.5h5.5V10" /><path d="M19.5 4.5L11 13" /><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" /></>);
-export const ArrowRightIcon = make(<><path d="M5 12h14" /><path d="M13 6l6 6-6 6" /></>);
-export const ServerIcon = make(<><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /><circle cx="8" cy="7.5" r=".8" fill="currentColor" /><circle cx="8" cy="16.5" r=".8" fill="currentColor" /></>);
-export const SunIcon = make(<><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" /></>);
-export const MoonIcon = make(<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />);
-export const MonitorIcon = make(<><rect x="3" y="4.5" width="18" height="12" rx="2" /><path d="M8.5 20h7M12 16.5V20" /></>);
-export const GaugeIcon = make(<><path d="M4.5 17a8.5 8.5 0 1 1 15 0" /><path d="M12 13l3.5-4" /><circle cx="12" cy="13.2" r="1.3" /></>);
-export const BoltIcon = make(<path d="M13 2.5 4.5 13.5H12l-1 8 8.5-11H12l1-8Z" />);
-export const LayersIcon = make(<><path d="M12 3 2.5 8 12 13l9.5-5L12 3Z" /><path d="m2.5 12.5 9.5 5 9.5-5" /><path d="m2.5 16.5 9.5 5 9.5-5" /></>);
-export const SparkleIcon = make(<><path d="M12 3.5 13.8 9a2 2 0 0 0 1.2 1.2l5.5 1.8-5.5 1.8a2 2 0 0 0-1.2 1.2L12 20.5 10.2 15A2 2 0 0 0 9 13.8L3.5 12 9 10.2A2 2 0 0 0 10.2 9L12 3.5Z" /></>);
-export const ShieldIcon = make(<><path d="M12 3 4.5 6v5.5c0 4.5 3.2 8.3 7.5 9.5 4.3-1.2 7.5-5 7.5-9.5V6L12 3Z" /><path d="m9 12 2.2 2.2L15.5 10" /></>);
-export const ClockIcon = make(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>);
-
-
-
-/* ===== FILE: src/components/layout/AppShell.tsx ===== */
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { Avatar, cx, Drawer, IconButton, Loading, useUp } from "../../ui";
-import {
-  AddCircleIcon, BookIcon, ChevronLeftIcon, ChevronRightIcon, DashboardIcon, DocumentIcon, ExpandLessIcon, ExploreIcon,
-  InsightsIcon, ListIcon, LogoutIcon, MenuIcon, SettingsIcon, TuneIcon,
-} from "../../ui/icons";
-import Logo, { APP_NAME } from "./Logo";
-import { useLogout, useMe } from "../../hooks/useAuth";
-import { get } from "../../api/client";
-import type { Job } from "../../api/jobs";
-
-const WIDTH = 264;
-const COLLAPSED = 80;
-const KEY = "me-sidebar";
-const ACTIVE = ["queued", "preparing", "running"];
-
-type NavItem = { to: string; label: string; icon: (s: number) => ReactNode };
-const NAV: { group: string; items: NavItem[] }[] = [
-  { group: "Overview", items: [{ to: "/", label: "Dashboard", icon: (s) => <DashboardIcon size={s} /> }] },
-  {
-    group: "Evaluate",
-    items: [
-      { to: "/submit", label: "Submit job", icon: (s) => <AddCircleIcon size={s} /> },
-      { to: "/jobs", label: "Jobs", icon: (s) => <ListIcon size={s} /> },
-      { to: "/explorer", label: "Trial explorer", icon: (s) => <ExploreIcon size={s} /> },
-    ],
-  },
-  {
-    group: "Insights",
-    items: [
-      { to: "/metrics", label: "Metrics", icon: (s) => <InsightsIcon size={s} /> },
-      { to: "/reports", label: "Reports", icon: (s) => <DocumentIcon size={s} /> },
-      { to: "/recipes", label: "Recipes", icon: (s) => <BookIcon size={s} /> },
-    ],
-  },
-  { group: "Admin", items: [{ to: "/settings", label: "Settings", icon: (s) => <SettingsIcon size={s} /> }] },
-];
-
-/** Title, section, icon and one line on what each page is for (shown in the page header). */
-const PAGES: Record<string, { title: string; section: string; sub: string; icon: (s: number) => ReactNode }> = {
-  "/": { title: "Dashboard", section: "Overview", sub: "Your fleet, running jobs and latest results at a glance.", icon: (s) => <DashboardIcon size={s} /> },
-  "/submit": { title: "Submit a job", section: "Evaluate", sub: "Point Model Eval at a model and it deploys, benchmarks and tunes it for you.", icon: (s) => <AddCircleIcon size={s} /> },
-  "/jobs": { title: "Jobs", section: "Evaluate", sub: "Every evaluation run, its progress and its verdict.", icon: (s) => <ListIcon size={s} /> },
-  "/explorer": { title: "Trial explorer", section: "Evaluate", sub: "Compare trials side by side across jobs and configurations.", icon: (s) => <ExploreIcon size={s} /> },
-  "/metrics": { title: "Utilization metrics", section: "Insights", sub: "How well the fleet is used, week over week.", icon: (s) => <InsightsIcon size={s} /> },
-  "/reports": { title: "Reports", section: "Insights", sub: "Release reports for finished evaluations.", icon: (s) => <DocumentIcon size={s} /> },
-  "/recipes": { title: "Recipe library", section: "Insights", sub: "Proven serving configurations, ready to reuse.", icon: (s) => <BookIcon size={s} /> },
-  "/settings": { title: "Settings", section: "Admin", sub: "Servers, checks and evaluation defaults.", icon: (s) => <SettingsIcon size={s} /> },
+/* ===== FILE: src/utils/format.ts ===== */
+// Shared display helpers.
+
+export const serverLabel = (s: { name: string; host: string } | null | undefined) =>
+  s ? `${s.name} (IP ${s.host})` : "—";
+
+export const num = (v: number | null | undefined, digits = 0) =>
+  v === null || v === undefined ? "—" : v.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+/** One decimal unless that would hide a difference (-1.04 is not "-1.0" next to a 1%p tolerance); never "-0.0". */
+const accNum = (v: number) => {
+  const r2 = Math.round(v * 100) / 100;
+  if (r2 === 0) return "0.0";
+  return Math.round(r2 * 10) / 10 === r2 ? r2.toFixed(1) : r2.toFixed(2);
 };
 
-/** Jobs in progress, for the badge in the menu and the header (shares the dashboard's cached list). */
-function useActiveCount() {
-  const { data } = useQuery({ queryKey: ["jobs", "all"], queryFn: () => get<Job[]>("/jobs?status=all"), refetchInterval: 15_000 });
-  return (data ?? []).filter((j) => ACTIVE.includes(j.status)).length;
-}
-
-function UserCard({ collapsed }: { collapsed: boolean }) {
-  const { data: me } = useMe();
-  const logout = useLogout();
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", h); document.addEventListener("keydown", k);
-    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); };
-  }, [open]);
-  const name = me?.display_name || me?.username || "";
-  const initials = (name || "?").slice(0, 2).toUpperCase();
-  return (
-    <div className="sb-user" ref={ref}>
-      {open && (
-        <div className="sb-user-menu" role="menu">
-          <div className="sb-user-menu-h">
-            <Avatar size={30}>{initials}</Avatar>
-            <div className="minw0"><b className="truncate block">{name}</b>{me?.role && <small>{me.role}</small>}</div>
-          </div>
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate("/settings"); }}>
-            <TuneIcon size={15} />Settings
-          </button>
-          <div className="sb-user-sep" />
-          <button type="button" role="menuitem" className="danger"
-            onClick={() => { setOpen(false); logout.mutate(undefined, { onSuccess: () => navigate("/login") }); }}>
-            <LogoutIcon size={15} />Log out
-          </button>
-        </div>
-      )}
-      <button type="button" className={cx("sb-user-btn", open && "on")} onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu" aria-expanded={open} data-tip={collapsed && !open ? name : undefined}>
-        <span className="sb-avatar"><Avatar size={34}>{initials}</Avatar><i className="sb-online" aria-label="Online" /></span>
-        <span className="sb-user-t sb-label"><b className="truncate">{name}</b>{me?.role && <small>{me.role}</small>}</span>
-        <span className="sb-user-chev sb-label"><ExpandLessIcon size={15} /></span>
-      </button>
-    </div>
-  );
-}
-
-function SideNav({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
-  const { pathname } = useLocation();
-  const active = useActiveCount();
-  const navRef = useRef<HTMLDivElement>(null);
-  const [ind, setInd] = useState<{ top: number; h: number } | null>(null);
-  // the white card behind the active page glides to it
-  useLayoutEffect(() => {
-    const el = navRef.current?.querySelector<HTMLElement>("a.active");
-    setInd(el ? { top: el.offsetTop, h: el.offsetHeight } : null);
-  }, [pathname, collapsed]);
-  return (
-    <nav className={cx("sidebar", collapsed && "is-collapsed")} aria-label="Main">
-      <div className="sb-top">
-        <Link to="/" className="sb-brand" onClick={onNavigate} title="Dashboard"><Logo size={36} tagline /></Link>
-      </div>
-      <div className="sb-nav" ref={navRef}>
-        <span className="sb-ind" aria-hidden="true"
-          style={{ transform: `translateY(${ind?.top ?? 0}px)`, height: ind?.h ?? 42, opacity: ind ? 1 : 0 }} />
-        {NAV.map((g) => (
-          <div key={g.group} className="sb-group">
-            <div className="sb-group-l"><span className="sb-label">{g.group}</span></div>
-            {g.items.map((it) => {
-              const badge = it.to === "/jobs" && active > 0;
-              return (
-                <NavLink key={it.to} to={it.to} end={it.to === "/"} onClick={onNavigate} className="sb-link"
-                  data-tip={badge ? `${it.label} · ${active} in progress` : it.label} aria-label={it.label}>
-                  <span className="sb-nav-ico">{it.icon(17)}{badge && collapsed && <i className="sb-dot" />}</span>
-                  <span className="sb-label">{it.label}</span>
-                  {badge && <span className="sb-badge num sb-label" title={`${active} in progress`}>{active}</span>}
-                </NavLink>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-      <UserCard collapsed={collapsed} />
-    </nav>
-  );
-}
-
-export default function AppShell() {
-  const wide = useUp("md");
-  const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(KEY) === "collapsed");
-  useEffect(() => { localStorage.setItem(KEY, collapsed ? "collapsed" : "open"); }, [collapsed]);
-  // Ctrl/Cmd + B folds the menu to icons and back
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); setCollapsed((c) => !c); }
-    };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, []);
-  const active = useActiveCount();
-  const { pathname } = useLocation();
-  const page = PAGES[pathname];
-  // job / trial pages show "#id · model" in their own header, so the page header only names the kind of page
-  const head = page ?? (pathname.startsWith("/jobs/")
-    ? { title: "Job details", section: "Evaluate", sub: "Progress, trials and the verdict for one evaluation.", icon: (s: number) => <ListIcon size={s} /> }
-    : pathname.startsWith("/trials/")
-      ? { title: "Trial details", section: "Evaluate", sub: "One configuration: how it ran and what it scored.", icon: (s: number) => <ExploreIcon size={s} /> }
-      : { title: APP_NAME, section: "", sub: "", icon: (s: number) => <DashboardIcon size={s} /> });
-  const isCollapsed = wide && collapsed;
-
-  return (
-    <div className="shell">
-      {wide ? (
-        <div className={cx("sidebar-slot", isCollapsed && "is-collapsed")} style={{ width: isCollapsed ? COLLAPSED : WIDTH }}>
-          <SideNav collapsed={isCollapsed} />
-          <button type="button" className="sb-toggle" onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? "Expand menu" : "Collapse menu"} aria-expanded={!collapsed}
-            data-tip={collapsed ? "Expand (Ctrl+B)" : "Collapse (Ctrl+B)"}>
-            {collapsed ? <ChevronRightIcon size={14} /> : <ChevronLeftIcon size={14} />}
-          </button>
-        </div>
-      ) : (
-        <Drawer open={open} onClose={() => setOpen(false)} width={WIDTH}>
-          <SideNav onNavigate={() => setOpen(false)} />
-        </Drawer>
-      )}
-      <div className="main-col">
-        <header className="ph">
-          {!wide && <IconButton label="Open menu" onClick={() => setOpen(true)} style={{ marginLeft: -6 }}><MenuIcon size={20} /></IconButton>}
-          <div className="ph-main" key={pathname}>
-            <span className="ph-ico">{head.icon(22)}</span>
-            <div className="ph-t">
-              {wide && (
-                <div className="ph-crumbs">
-                  <Link to="/">{APP_NAME}</Link>
-                  {head.section && <><ChevronRightIcon size={12} /><span>{head.section}</span></>}
-                </div>
-              )}
-              <h1>{head.title}</h1>
-              {head.sub && <p>{head.sub}</p>}
-            </div>
-          </div>
-          <div className="ph-side">
-            <Link to="/jobs" className={cx("ph-state", active > 0 && "is-busy")} title="Jobs refresh live">
-              <span className="ph-state-l">Live</span>
-              <span className="ph-state-dot" />
-              <span className="ph-state-v">{active > 0 ? <><b className="num">{active}</b> in progress</> : "All quiet"}</span>
-            </Link>
-          </div>
-          <span className="ph-sheen" key={`s${pathname}`} aria-hidden="true" />
-        </header>
-        <main className="page">
-          {/* pages load on first visit (see App.tsx); the menu and header stay while one loads */}
-          <div className="page-body" key={pathname}>
-            <Suspense fallback={<Loading pad={64} />}>
-              <Outlet />
-            </Suspense>
-          </div>
-        </main>
-      </div>
-    </div>
-  );
-}
-
-
-
-/* ===== FILE: src/components/layout/Logo.tsx ===== */
-// Model Eval logo, "Peak M": a soft squircle in the emerald-to-sky brand gradient holding an M drawn as a results
-// chart, with a line rising to a white spark on the best run. Same drawing as public/favicon.svg.
-// Motion (styles in rich.css), on a slow 9 s loop: the M draws itself, the line rises and the spark pops; while it
-// holds, the spark breathes and a soft light glides along the M; then it erases in reverse and draws again.
-// A shine crosses the tile now and then and "Eval" slowly flows between emerald and sky. Everything is slow and low-contrast, and it stops when the system asks for reduced motion.
-import { useId } from "react";
-
-export const APP_NAME = "Model Eval";
-export const APP_TAGLINE = "LLM serving evaluation";
-
-const M = "M11.5 34V17.5l8 10 8-10V34";
-
-/** The mark alone (square). */
-export function LogoMark({ size = 32, animated = true }: { size?: number; animated?: boolean }) {
-  const id = useId().replace(/:/g, "");
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className={`logo-mark pm${animated ? " is-animated" : ""}`}
-      style={{ flex: "none", display: "block", overflow: "visible" }}>
-      <defs>
-        <linearGradient id={`${id}f`} x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#10B981" />
-          <stop offset="1" stopColor="#0EA5E9" />
-        </linearGradient>
-        <linearGradient id={`${id}s`} x1="0" y1="3" x2="0" y2="28" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0.3" />
-          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id={`${id}b`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
-          <stop offset="0.5" stopColor="#ffffff" stopOpacity="0.35" />
-          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-        </linearGradient>
-        <clipPath id={`${id}c`}><rect x="3" y="3" width="42" height="42" rx="13" /></clipPath>
-      </defs>
-      <rect x="3" y="3" width="42" height="42" rx="13" fill={`url(#${id}f)`} />
-      <rect x="3" y="3" width="42" height="42" rx="13" fill={`url(#${id}s)`} />
-      <g clipPath={`url(#${id}c)`}>
-        <rect className="pm-shine" x="-14" y="-6" width="12" height="60" fill={`url(#${id}b)`}/>
-      </g>
-      <rect x="3.5" y="3.5" width="41" height="41" rx="12.5" fill="none" stroke="#ffffff" strokeOpacity="0.2" />
-      <g fill="none" stroke="#ffffff" strokeLinecap="round" strokeLinejoin="round">
-        <path className="pm-m" d={M} strokeWidth="3.6" pathLength={100} />
-        <path className="pm-glow" d={M} strokeWidth="3.6" pathLength={100} />
-        <path className="pm-rise" d="M27.5 17.5l9-6" strokeWidth="3" strokeOpacity="0.7" pathLength={100} />
-      </g>
-      <circle className="pm-ring" cx="36.5" cy="11.5" r="3.4" fill="none" stroke="#ffffff" strokeWidth="1.2" />
-      <circle className="pm-spark" cx="36.5" cy="11.5" r="3.4" fill="#ffffff" />
-    </svg>
-  );
-}
-
-/** Mark + "Model Eval" wordmark; "Eval" carries the brand gradient, which slowly flows. */
-export default function Logo({ size = 32, showName = true, animated = true, className, tagline }: {
-  size?: number; showName?: boolean; animated?: boolean; className?: string; tagline?: boolean;
-}) {
-  return (
-    <span className={`logo${animated ? " is-animated" : ""}${className ? ` ${className}` : ""}`} aria-label={APP_NAME} role="img" style={{ fontSize: size * 0.56 }}>
-      <LogoMark size={size} animated={animated} />
-      {showName && (
-        <span className="logo-text" aria-hidden="true">
-          <span className="logo-word">Model <span className="logo-grad">Eval</span></span>
-          {tagline && <span className="logo-tag">{APP_TAGLINE}</span>}
-        </span>
-      )}
-    </span>
-  );
-}
-
-
-
-/* ===== FILE: src/components/common/chartKit.tsx ===== */
-// One look for every chart (the agreed style): number tiles on top, values on the marks, a labelled dashed target
-// line, colour with a meaning, faint horizontal grid only, small square legends, explaining tooltips, and a short
-// grow-in animation the first time a chart appears (not on every live refresh).
-import { useEffect, useRef, type ReactNode } from "react";
-import { cx, useDark } from "../../ui";
-import { BRAND_COLOR } from "../../theme/theme";
-
-/** Colours with a meaning. Blue = the main series / target met, orange = highlight (record, this week),
- *  grey = context (missed target, re-tests), aqua / violet = second and third series. */
-export const C = {
-  blue: BRAND_COLOR, orange: "#f08a3e", aqua: "#0ea5e9", yellow: "#e0a325", violet: "#7c6cf0", red: "#e04b52",
-  grey: "#8a8fa3",
-};
-export const CATEGORICAL = [C.blue, C.orange, C.aqua, C.yellow, "#e87ba4", "#64748b", C.violet, C.red];
-
-export function useChartColors() {
-  const dark = useDark();
-  return {
-    dark,
-    grid: dark ? "#20253a" : "#e9efed",
-    muted: dark ? "#6b7290" : "#9198ae",
-    ink: dark ? "#c5c9de" : "#474d66",
-    surface: dark ? "#0f1220" : "#FFFFFF",
-    missed: dark ? "#4a5070" : "#b9bdcc",
-  };
-}
-
-/** Recharts axis / grid props in the agreed style. */
-export function useAxis() {
-  const c = useChartColors();
-  return {
-    grid: { stroke: c.grid, vertical: false },
-    tick: { fontSize: 11, fill: c.muted },
-    axisLine: false as const,
-    tickLine: false as const,
-    c,
-  };
-}
-
-/** True only for the first render of a chart: animate on open, update quietly on live refreshes. */
-export function useFirstAnimation(): boolean {
-  const first = useRef(true);
-  useEffect(() => { first.current = false; }, []);
-  return first.current;
-}
-
-export type Tone = "good" | "warn" | "bad" | "neutral";
-const TONE: Record<Tone, string> = { good: "tone-good", warn: "tone-warn", bad: "tone-bad", neutral: "tone-neutral" };
-
-/** A summary number: optional icon chip, muted label, the value, a coloured status line under it.
- *  The tile's top edge and glow take the tone's colour. */
-export function StatTile({ label, value, note, tone = "neutral", valueTone, icon }: {
-  label: string; value: ReactNode; note?: ReactNode; tone?: Tone; valueTone?: Tone; icon?: ReactNode;
-}) {
-  return (
-    <div className={cx("stat", tone !== "neutral" && `t-${tone}`)}>
-      <div className="stat-top">
-        {icon && <span className="stat-ico">{icon}</span>}
-        <div className="stat-label">{label}</div>
-      </div>
-      <div className={cx("stat-value", valueTone && TONE[valueTone])}>{value}</div>
-      {note && <div className={cx("stat-note", TONE[tone])}>{note}</div>}
-    </div>
-  );
-}
-
-export function StatRow({ children, inset }: { children: ReactNode; inset?: boolean }) {
-  return <div className={cx("stat-row", inset && "inset")}>{children}</div>;
-}
-
-export type LegendItem = { label: string; color: string; shape?: "square" | "line" | "dash" | "dot" | "diamond" | "ring" };
-
-export function ChartLegend({ items }: { items: LegendItem[] }) {
-  return (
-    <div className="legend">
-      {items.map((i) => (
-        <span key={i.label} className="legend-item">
-          <LegendMark color={i.color} shape={i.shape ?? "square"} />
-          {i.label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function LegendMark({ color, shape }: { color: string; shape: NonNullable<LegendItem["shape"]> }) {
-  if (shape === "line" || shape === "dash")
-    return <span style={{ width: 16, borderTop: `2px ${shape === "dash" ? "dashed" : "solid"} ${color}` }} />;
-  if (shape === "ring") return <span style={{ width: 10, height: 10, border: `2px solid ${color}`, borderRadius: "50%" }} />;
-  if (shape === "diamond") return <span style={{ width: 8, height: 8, background: color, transform: "rotate(45deg)" }} />;
-  return <span style={{ width: 10, height: 10, background: color, borderRadius: shape === "dot" ? "50%" : 3 }} />;
-}
-
-/** Card heading + one plain sentence of what the chart shows. */
-export function ChartTitle({ title, sub, right }: { title: string; sub?: ReactNode; right?: ReactNode }) {
-  return (
-    <div className="card-head">
-      <div className="row" style={{ gap: 8 }}>
-        <div className="card-title grow">{title}</div>
-        {right}
-      </div>
-      {sub && <div className="text-sm muted" style={{ marginTop: 2 }}>{sub}</div>}
-    </div>
-  );
-}
-
-/** Tooltip box for recharts' `content`: a bold first line and plain lines under it. */
-export function TipBox({ title, lines }: { title: ReactNode; lines: ReactNode[] }) {
-  return (
-    <div className="tipbox">
-      <div className="tipbox-title">{title}</div>
-      {lines.filter(Boolean).map((l, i) => <div key={i} className="tipbox-line">{l}</div>)}
-    </div>
-  );
-}
-
-/** Shown instead of empty axes, at the chart's height so the layout does not jump. */
-export function NoData({ text, height = 200 }: { text: string; height?: number }) {
-  return <div className="empty" style={{ height }}>{text}</div>;
-}
-
-export const signed = (v: number, digits = 1) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(digits)}`;
-export const pctChange = (v: number, ref: number) => (ref ? (v / ref - 1) * 100 : 0);
-
-
-
-/* ===== FILE: src/pages/Login/LoginPage.tsx ===== */
-import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
-import { Alert, Button, TextField } from "../../ui";
-import Logo, { APP_NAME } from "../../components/layout/Logo";
-import { useLogin, useMe } from "../../hooks/useAuth";
-
-export default function LoginPage() {
-  const { data: me } = useMe();
-  const login = useLogin();
-  const navigate = useNavigate();
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [touched, setTouched] = useState(false);
-
-  if (me) return <Navigate to="/" replace />;
-
-  const missing = touched && (!username.trim() || !password);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    setTouched(true);
-    if (!username.trim() || !password) return;
-    login.mutate({ username: username.trim(), password }, { onSuccess: () => navigate("/", { replace: true }) });
-  };
-
-  return (
-    <main className="login">
-      <div className="login-inner">
-        <div className="login-logo"><Logo size={40} /></div>
-        <form className="login-card" onSubmit={submit} noValidate>
-          <header className="login-head">
-            <h1>Sign in</h1>
-            <p>Welcome back to {APP_NAME}.</p>
-          </header>
-          <div className="login-fields">
-            <TextField label="Username" autoComplete="username" autoFocus value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              error={touched && !username.trim()} helperText={touched && !username.trim() ? "Enter your username" : undefined} />
-            <TextField label="Password" type="password" autoComplete="current-password" value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              error={touched && !password} helperText={touched && !password ? "Enter your password" : undefined} />
-            {login.isError && !missing && <Alert tone="error">{(login.error as Error).message}</Alert>}
-            <Button type="submit" variant="solid" fullWidth size="lg" disabled={login.isPending}>
-              {login.isPending ? "Signing in…" : "Sign in"}
-            </Button>
-          </div>
-        </form>
-        <p className="login-foot">Deploy · evaluate · tune LLM serving</p>
-      </div>
-    </main>
-  );
-}
-
-
-
-/* ===== FILE: src/pages/Dashboard/DashboardPage.tsx ===== */
-import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { Alert, Badge, Button, Card, CardBody, CardHeader, Col, Empty, Grid, Link, Row, Stack, Table } from "../../ui";
-import { AddCircleIcon, ArrowRightIcon, BoltIcon, CheckCircleIcon, ClockIcon, ExternalIcon, GaugeIcon, ListIcon, PlayCircleIcon, ServerIcon, TrophyIcon, VerifiedIcon } from "../../ui/icons";
-import { useMe } from "../../hooks/useAuth";
-import { get } from "../../api/client";
-import type { Job, JobDetail, MetricsSummary } from "../../api/jobs";
-import type { Server, SettingsSection } from "../../api/types";
-import { StatusChip, VerdictChip } from "../../components/common/Chips";
-import JobStepper from "../../components/common/JobStepper";
-import StaleJobWarning from "../../components/common/StaleJobWarning";
-import BestSoFarChart, { bestSoFarPoints } from "../../components/common/BestSoFarChart";
-import { StatRow, StatTile, type Tone } from "../../components/common/chartKit";
-import { duration, num, pp, serverLabel } from "../../utils/format";
-
-const tone = (v: number | null | undefined, target: number, below: Tone = "warn"): Tone =>
-  v === null || v === undefined ? "neutral" : v >= target ? "good" : below;
-const vsTarget = (v: number | null | undefined, target: number, unit = "") =>
-  `target ${target}${unit}${v === null || v === undefined ? "" : v >= target ? " · on target" : " · below"}`;
-
-/** "0-3,6" → {0,1,2,3,6} — the GPUs jobs may use on a server (others are shown greyed out). */
-function allowedSet(text: string | undefined): Set<number> | null {
-  const out = new Set<number>();
-  for (const part of (text ?? "").replace(/\s/g, "").split(",")) {
-    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
-    if (!m) { if (part) return null; continue; }
-    for (let i = Number(m[1]); i <= Number(m[2] ?? m[1]); i++) out.add(i);
-  }
-  return out.size ? out : null;
-}
-
-function RunningJob({ job }: { job: Job }) {
-  const { data } = useQuery({ queryKey: ["job", job.id], queryFn: () => get<JobDetail>(`/jobs/${job.id}`), refetchInterval: 10_000 });
-  const curve = bestSoFarPoints(data?.trials ?? [], data?.goal?.metric ?? "tps_per_gpu");
-  const gain = job.best?.tps_per_gpu && job.start_tps_per_gpu ? Math.round((job.best.tps_per_gpu / job.start_tps_per_gpu - 1) * 100) : null;
-  return (
-    <Card className="h100"><CardBody>
-      <CardHeader title="Running job" icon={<PlayCircleIcon size={19} />} sub="Live progress and the best result so far"
-        right={<Link to={`/jobs/${job.id}`} className="row text-sm" style={{ gap: 4 }}>Open <ArrowRightIcon size={14} /></Link>} />
-      <Row gap={8} wrap>
-        <span className="text-sm fw-600">#{job.id} · {job.model_name}</span>
-        <StatusChip status={job.status} />
-        <span className="text-xs muted">{job.server_name} · {duration(job.started_at)}</span>
-      </Row>
-      <JobStepper job={job} compact />
-      <StaleJobWarning job={job} />
-      <p className="text-sm muted">
-        Best so far: <b className="num" style={{ color: "var(--text)" }}>{num(job.best?.tps_per_gpu)} tok/s/GPU</b>{job.best ? ` (trial ${job.best.trial_number})` : ""}
-        {gain !== null ? <> · <span className="c-success fw-600">+{gain}%</span> vs start</> : ""}{job.best ? ` · GSM8K ${pp(job.best.accuracy_delta_pp)}` : ""}
-      </p>
-      {curve.length > 1 && data && (
-        <div className="mt-12">
-          <BestSoFarChart trials={data.trials} metric={data.goal?.metric ?? "tps_per_gpu"} height={170} compact />
-        </div>
-      )}
-    </CardBody></Card>
-  );
-}
-
-export default function DashboardPage() {
-  const navigate = useNavigate();
-  const { data: m } = useQuery({ queryKey: ["summary"], queryFn: () => get<MetricsSummary>("/metrics/summary"), refetchInterval: 60_000 });
-  const { data: jobs } = useQuery({ queryKey: ["jobs", "all"], queryFn: () => get<Job[]>("/jobs?status=all"), refetchInterval: 10_000 });
-  // the worker re-checks every server every 2–10 min (Settings → GPU servers); reading the result is cheap
-  const { data: servers, error } = useQuery({ queryKey: ["servers"], queryFn: () => get<Server[]>("/settings/servers"), refetchInterval: 30_000 });
-  const { data: checks } = useQuery({ queryKey: ["settings", "server_checks"], queryFn: () => get<SettingsSection>("/settings/server_checks") });
-  const every = Number(checks?.check_every_minutes ?? 2);
-  const running = jobs?.find((j) => j.status === "running" || j.status === "preparing");
-  const queued = (jobs ?? []).filter((j) => j.status === "queued");
-  const recent = (jobs ?? []).filter((j) => ["done", "partial", "alerted", "failed"].includes(j.status)).slice(0, 5);
-
-  const { data: me } = useMe();
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  const name = (me?.display_name || me?.username || "").split(" ")[0];
-
-  return (
-    <div>
-      <section className="welcome">
-        <div className="welcome-text">
-          <div className="eyebrow">Overview</div>
-          <h2>{greeting}{name ? `, ${name}` : ""}</h2>
-          <p>
-            {running ? <>Job <b>#{running.id} · {running.model_name}</b> is {running.status}.</> : "No job is running right now."}
-            {" "}{queued.length > 0 ? `${queued.length} waiting in the queue.` : "The queue is empty."}
-          </p>
-        </div>
-        <Row gap={10} wrap>
-          <Button variant="solid" size="lg" to="/submit" startIcon={<AddCircleIcon size={17} />}>Submit job</Button>
-          <Button variant="outline" size="lg" to="/jobs" startIcon={<ListIcon size={17} />}>View jobs</Button>
-        </Row>
-      </section>
-
-      <StatRow>
-        <StatTile icon={<GaugeIcon size={17} />} label="GPU utilization · this week" value={m?.gpu_util_pct != null ? `${m.gpu_util_pct}%` : "—"}
-          tone={tone(m?.gpu_util_pct, m?.gpu_util_target ?? 70, "bad")} note={vsTarget(m?.gpu_util_pct, m?.gpu_util_target ?? 70, "%")} />
-        <StatTile icon={<BoltIcon size={17} />} label="MFU · this week" value={m?.mfu_pct != null ? `${m.mfu_pct}%` : "—"}
-          note={m?.mfu_pct != null ? "of peak compute, while serving" : "needs the GPU peak (Settings → Utilization)"} />
-        <StatTile icon={<ClockIcon size={17} />} label="Tokens a day · this week" value={m?.daily_tokens_m != null ? `${m.daily_tokens_m} M` : "—"}
-          note="average of the days with jobs" />
-        <StatTile icon={<VerifiedIcon size={17} />} label="Models validated · this month" value={m ? String(m.models_validated) : "—"}
-          tone={tone(m?.models_validated, m?.models_validated_target ?? 2)}
-          note={`target ≥ ${m?.models_validated_target ?? 2}${m?.models_conditional ? ` · ${m.models_conditional} conditional not counted` : ""}`} />
-        <StatTile icon={<CheckCircleIcon size={17} />} label="Job completion · this week" value={m?.job_completion_pct != null ? `${m.job_completion_pct}%` : "—"}
-          tone={tone(m?.job_completion_pct, m?.job_completion_target ?? 90)}
-          note={`${vsTarget(m?.job_completion_pct, m?.job_completion_target ?? 90, "%")}${m?.input_mistakes ? ` · ${m.input_mistakes} input mistake${m.input_mistakes === 1 ? "" : "s"} not counted` : ""}`} />
-      </StatRow>
-
-      <Grid>
-        <Col xs={12} md={7}>
-          {running ? <RunningJob job={running} /> : (
-            <Card className="h100"><CardBody>
-              <CardHeader title="Running job" icon={<PlayCircleIcon size={19} />} sub="Live progress and the best result so far" />
-              <Empty style={{ padding: "40px 16px" }}>
-                <div className="stack" style={{ alignItems: "center", gap: 12 }}>
-                  <span>No job is running.</span>
-                  <Button variant="solid" to="/submit" startIcon={<AddCircleIcon size={16} />}>Submit job</Button>
-                </div>
-              </Empty>
-            </CardBody></Card>
-          )}
-        </Col>
-        <Col xs={12} md={5}>
-          <Stack gap={16}>
-            {error && <Alert tone="error">{(error as Error).message}</Alert>}
-            {(servers ?? []).map((s) => {
-              const c = s.last_check;
-              return (
-                <Card key={s.id}><CardBody>
-                  <Row gap={10} wrap className="mb-12">
-                    <span className="server-ico"><ServerIcon size={18} /></span>
-                    <div className="title grow">{serverLabel(s)}</div>
-                    <Badge variant="outline" label={s.role} />
-                    {c && <Badge tone={c.ok ? "success" : "warning"} label={c.ok ? "Healthy" : "Needs attention"} />}
-                  </Row>
-                  {c ? (
-                    <>
-                      {c.gpu_count > 0 && <p className="text-sm muted">{c.gpu_count} GPUs{c.gpu_memory_gb ? ` · ${c.gpu_memory_gb} GB each` : ""} · driver {c.driver} · CUDA {c.cuda}{c.disk ? ` · ${c.disk.free_tb} TB free` : ""}</p>}
-                      {!c.ok && (c.errors ?? []).map((e) => <p key={e} className="text-sm c-warning">{e}</p>)}
-                      {s.last_check_at && <p className="text-xs faint">Updated {duration(s.last_check_at)} ago</p>}
-                      {c.gpus.length > 0 && (
-                        <div className="gpu-grid">
-                          {c.gpus.map((g) => {
-                            const forJobs = allowedSet(s.allowed_gpus)?.has(g.index) ?? true;
-                            return (
-                              <div key={g.index} title={forJobs ? `${g.name ?? "GPU"} · used by jobs` : `${g.name ?? "GPU"} · not given to jobs (Settings → GPU servers)`}
-                                   className={`gpu${forJobs ? "" : " is-off"}`}>
-                                <div className="text-2xs muted">GPU {g.index}</div>
-                                <div className="text-sm fw-700 num">{g.util_pct ?? "—"}%</div>
-                                {!forJobs && <div className="text-2xs muted">not for jobs</div>}
-                                {g.util_pct !== null && <span className="gpu-meter" style={{ width: `${Math.min(100, g.util_pct)}%` }} />}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </>
-                  ) : <p className="text-sm muted">
-                    {s.role === "disabled" ? "Disabled — not checked." : `Waiting for the first automatic check (every ${every} min).`}
-                  </p>}
-                  <Row gap={4} className="mt-12" style={{ marginLeft: -10 }}>
-                    <Button size="sm" to="/settings">Settings</Button>
-                    {s.grafana_url && <Button size="sm" href={s.grafana_url} target="_blank" rel="noopener" endIcon={<ExternalIcon size={13} />}>Open Grafana</Button>}
-                  </Row>
-                </CardBody></Card>
-              );
-            })}
-          </Stack>
-        </Col>
-
-        <Col xs={12} md={5}>
-          <Card className="h100"><CardBody>
-            <CardHeader title="Queue" icon={<ClockIcon size={19} />} iconTone="sky" sub="Jobs waiting for a GPU server" right={queued.length > 0 ? <Badge label={`${queued.length} waiting`} /> : undefined} />
-            {queued.length === 0 ? <p className="text-sm muted">Nothing waiting.</p> : (
-              <Table dense hover>
-                <thead><tr><th>#</th><th>Model</th><th>Waiting</th></tr></thead>
-                <tbody>{queued.map((j) => (
-                  <tr key={j.id} onClick={() => navigate(`/jobs/${j.id}`)}>
-                    <td className="muted num">{j.id}</td><td className="fw-500">{j.model_name}</td><td className="muted nowrap">{duration(j.created_at)}</td>
-                  </tr>
-                ))}</tbody>
-              </Table>
-            )}
-          </CardBody></Card>
-        </Col>
-        <Col xs={12} md={7}>
-          <Card className="h100"><CardBody>
-            <CardHeader title="Recent results" icon={<TrophyIcon size={19} />} iconTone="gold" sub="The latest finished evaluations" right={<Link to="/jobs" className="text-sm">All jobs</Link>} />
-            {recent.length === 0 ? <p className="text-sm muted">No finished jobs yet.</p> : (
-              <Table dense hover>
-                <thead><tr><th>#</th><th>Model</th><th className="right">Best tok/s/GPU</th><th>Verdict</th></tr></thead>
-                <tbody>{recent.map((j) => (
-                  <tr key={j.id} onClick={() => navigate(`/jobs/${j.id}`)}>
-                    <td className="muted num">{j.id}</td><td className="fw-500">{j.model_name}</td><td className="right num fw-600">{num(j.best?.tps_per_gpu)}</td>
-                    <td>{j.verdict ? <VerdictChip verdict={j.verdict} /> : <StatusChip status={j.status} />}</td>
-                  </tr>
-                ))}</tbody>
-              </Table>
-            )}
-          </CardBody></Card>
-        </Col>
-      </Grid>
-    </div>
-  );
-}
-
-
-
-/* ===== FILE: src/pages/Jobs/JobsPage.tsx ===== */
-import {
-  AddCircleIcon, BoltIcon, CancelIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, ErrorIcon, GaugeIcon, HistoryIcon, ListIcon,
-  PlayCircleIcon, SearchIcon, ServerIcon, WarningIcon,
-} from "../../ui/icons";
-import { useMemo, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { Alert, Badge, Button, Card, cx, Empty, Loading, Spacer } from "../../ui";
-import { get } from "../../api/client";
-import type { Job } from "../../api/jobs";
-import { StatusChip, VerdictChip } from "../../components/common/Chips";
-import { isStale } from "../../components/common/StaleJobWarning";
-import { dateTime, duration, goalText, num } from "../../utils/format";
-
-// Same groups as the server's ?status= filter (backend: jobs.py list_jobs).
-const GROUPS: Record<string, string[] | null> = {
-  all: null, active: ["queued", "preparing", "running"], done: ["done", "partial"], attention: ["failed", "alerted"],
-};
-const FILTERS: { key: string; label: string; cls: string; icon: ReactNode }[] = [
-  { key: "all", label: "All jobs", cls: "", icon: <ListIcon size={19} /> },
-  { key: "active", label: "Running & queued", cls: "run", icon: <PlayCircleIcon size={19} /> },
-  { key: "done", label: "Done", cls: "ok", icon: <CheckCircleIcon size={19} /> },
-  { key: "attention", label: "Needs attention", cls: "bad", icon: <WarningIcon size={19} /> },
-];
-
-/** Row colour and icon for each job status. */
-const LOOK: Record<string, [string, ReactNode]> = {
-  running: ["run", <BoltIcon size={18} />], preparing: ["run", <BoltIcon size={18} />], queued: ["wait", <ClockIcon size={18} />],
-  done: ["ok", <CheckCircleIcon size={18} />], partial: ["warn", <WarningIcon size={18} />],
-  failed: ["bad", <ErrorIcon size={18} />], alerted: ["bad", <ErrorIcon size={18} />], cancelled: ["off", <CancelIcon size={18} />],
+export const pp = (v: number | null | undefined) => {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  const s = accNum(v);
+  return `${s !== "0.0" && !s.startsWith("-") ? "+" : ""}${s}%p`;
 };
 
-export default function JobsPage() {
-  const [filter, setFilter] = useState<string>("all");
-  const [q, setQ] = useState("");
-  const navigate = useNavigate();
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["jobs", filter], queryFn: () => get<Job[]>(`/jobs?status=${filter}`), refetchInterval: 10_000,
-  });
-  // counts for the tiles come from the full list (the same cached query the dashboard and menu use)
-  const { data: all } = useQuery({ queryKey: ["jobs", "all"], queryFn: () => get<Job[]>("/jobs?status=all"), refetchInterval: 10_000 });
-  const count = (k: string) => (all ? all.filter((j) => !GROUPS[k] || GROUPS[k]!.includes(j.status)).length : null);
+/** A GSM8K difference that says which check it came from: a 200-question quick screen swings a few %p. */
+export const ppCheck = (v: number | null | undefined, mode: string | null | undefined) =>
+  v === null || v === undefined ? "—" : mode === "quick" ? `${pp(v)} (quick)` : pp(v);
 
-  const shown = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    if (!data || !t) return data;
-    return data.filter((j) => [String(j.id), j.model_name, j.model_path, j.server_name ?? "", j.status]
-      .some((v) => (v ?? "").toLowerCase().includes(t)));
-  }, [data, q]);
+/** An accuracy with the same rule: 91.5%, 87.46%. */
+export const accPct = (v: number | null | undefined) =>
+  v === null || v === undefined || Number.isNaN(v) ? "—" : `${accNum(v)}%`;
 
-  return (
-    <div>
-      <div className="jt-stats" role="radiogroup" aria-label="Filter jobs">
-        {FILTERS.map((f) => (
-          <button key={f.key} type="button" role="radio" aria-checked={filter === f.key}
-            className={cx("jt-stat", f.cls, filter === f.key && "on")} onClick={() => setFilter(f.key)}>
-            <span className="jt-stat-ico">{f.icon}</span>
-            <span><b>{count(f.key) ?? "—"}</b><small>{f.label}</small></span>
-          </button>
-        ))}
-      </div>
+export const pct = (v: number | null | undefined, digits = 0) => (v === null || v === undefined ? "—" : `${v.toFixed(digits)}%`);
 
-      <Card className="jl-card">
-        <div className="jl-bar">
-          <label className="jl-search">
-            <SearchIcon size={16} />
-            <input className="input input-sm" placeholder="Search model, path, server or #id" value={q}
-              onChange={(e) => setQ(e.target.value)} aria-label="Search jobs" />
-          </label>
-          {shown && <span className="jl-count"><b>{shown.length}</b> {shown.length === 1 ? "job" : "jobs"}</span>}
-          <Spacer />
-          <Button variant="solid" to="/submit" startIcon={<AddCircleIcon size={16} />}>Submit job</Button>
-        </div>
-        {isLoading && <Loading />}
-        {error && <div className="p-16"><Alert tone="error">{(error as Error).message}</Alert></div>}
-        {shown && shown.length === 0 && (
-          <div className="p-16"><Empty>{q ? "No jobs match your search." : "No jobs here yet."}</Empty></div>
-        )}
-        {shown && shown.length > 0 && (
-          <ul className="jl-list">
-            {shown.map((j, i) => {
-              const [cls, icon] = LOOK[j.status] ?? ["off", <HistoryIcon size={18} />];
-              const open = () => navigate(`/jobs/${j.id}`);
-              return (
-                <li key={j.id} className={cx("jl-row", cls)} style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}
-                  role="link" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
-                  <span className="jl-ico">{icon}</span>
-                  <div className="jl-main">
-                    <div className="jl-top">
-                      <span className="jl-name" title={j.model_name}>{j.model_name}</span>
-                      <span className="jl-id">#{j.id}</span>
-                      {isStale(j) && <Badge tone="warning" variant="outline" size="sm" label="no sign of life" />}
-                      {j.failure_kind === "input" && <Badge tone="error" variant="outline" size="sm" label="input problem"
-                        title="What was submitted is wrong (e.g. the model folder) — fix the job and submit it again" />}
-                    </div>
-                    <div className="jl-path" title={j.model_path}>{j.model_path}</div>
-                    <div className="jl-meta">
-                      <span><GaugeIcon size={14} />Goal <b>{goalText(j.goal)}</b></span>
-                      <span><ServerIcon size={14} />{j.server_name ?? "—"}</span>
-                      <span><ClockIcon size={14} />{dateTime(j.created_at)}</span>
-                      {j.started_at && <span><HistoryIcon size={14} />{duration(j.started_at, j.finished_at)}</span>}
-                      {j.phase && <span className="jl-phase" title={j.stop_reason ? `${j.phase} — ${j.stop_reason}` : j.phase}>{j.phase}</span>}
-                    </div>
-                  </div>
-                  <div className="jl-side">
-                    <div className={cx("jl-best", j.best && "has")}>
-                      <b>{j.best ? num(j.best.tps_per_gpu) : "—"}</b>
-                      <small>best tok/s/GPU</small>
-                    </div>
-                    <div className="jl-chips">
-                      <StatusChip status={j.status} />
-                      {j.verdict && <VerdictChip verdict={j.verdict} />}
-                    </div>
-                    <ChevronRightIcon size={18} className="jl-go" />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Card>
-    </div>
-  );
-}
+export const ms = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${Math.round(v).toLocaleString("en-US")} ms`);
 
+export const dateTime = (v: string | null | undefined) =>
+  v ? new Date(v).toLocaleString("en-GB", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 
-
-/* ===== FILE: src/pages/Jobs/SubmitJobPage.tsx ===== */
-import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, CardBody, CardHeader, Col, Grid, Row, Select, Tabs, TextArea, TextField } from "../../ui";
-import { EditIcon, UploadIcon } from "../../ui/icons";
-import BatchUpload from "./BatchUpload";
-import { get, post } from "../../api/client";
-import type { Job } from "../../api/jobs";
-import type { Server, SettingsSection } from "../../api/types";
-import { serverLabel } from "../../utils/format";
-
-interface Form {
-  model_name: string; model_path: string; base_accuracy: string; docker_command: string; image: string;
-  thinking: string; max_tokens: string; temperature: string; presence_penalty: string; top_k: string;
-  metric: string; concurrency: string; ttft_p95_ms: string; tpot_p95_ms: string; workload: string;
-  fp8: string; bf16: string; nvfp4: string; draft: string; hf_model_id: string; pin: string; exclude: string;
-  history_mode: string; priority: string;
-}
-
-const EMPTY: Form = {
-  model_name: "", model_path: "", base_accuracy: "", docker_command: "", image: "",
-  thinking: "recipe", max_tokens: "", temperature: "", presence_penalty: "", top_k: "",
-  metric: "tps_per_gpu", concurrency: "64", ttft_p95_ms: "", tpot_p95_ms: "", workload: "random-8k-1k",
-  fp8: "", bf16: "", nvfp4: "", draft: "", hf_model_id: "", pin: "", exclude: "", history_mode: "", priority: "0",
+/** dd/mm/yyyy, like dateTime. A plain "2026-11-30" is a calendar day: shown as is, never shifted by time zone. */
+export const dateOnly = (v: string | null | undefined) => {
+  if (!v) return "—";
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  return d ? `${d[3]}/${d[2]}/${d[1]}`
+    : new Date(v).toLocaleDateString("en-GB", { year: "numeric", month: "2-digit", day: "2-digit" });
 };
 
-type Errors = Partial<Record<keyof Form, string>>;
-const isAbs = (p: string) => p.startsWith("/") && !p.split("/").includes("..");
-
-function validate(f: Form): Errors {
-  const e: Errors = {};
-  if (!f.model_name.trim()) e.model_name = "Enter a job name";
-  if (!f.model_path.trim()) e.model_path = "Enter the model folder on the GPU server";
-  else if (!isAbs(f.model_path.trim())) e.model_path = "Use an absolute path, e.g. /data/models/my-model";
-  const acc = Number(f.base_accuracy);
-  if (!f.base_accuracy.trim()) e.base_accuracy = "Enter the GSM8K base accuracy";
-  else if (Number.isNaN(acc) || acc <= 0 || acc > 100) e.base_accuracy = "A number between 0 and 100";
-  for (const k of ["fp8", "bf16", "nvfp4", "draft"] as const) {
-    if (f[k].trim() && !isAbs(f[k].trim())) e[k] = "Use an absolute path";
-  }
-  for (const k of ["max_tokens", "temperature", "concurrency", "ttft_p95_ms", "tpot_p95_ms"] as const) {
-    if (f[k].trim() && (Number.isNaN(Number(f[k])) || Number(f[k]) < 0)) e[k] = "Enter a positive number";
-  }
-  // same limits as the server checks
-  const pres = Number(f.presence_penalty);
-  if (f.presence_penalty.trim() && (Number.isNaN(pres) || pres < -2 || pres > 2)) e.presence_penalty = "Between -2 and 2";
-  const topK = Number(f.top_k);
-  if (f.top_k.trim() && (!Number.isInteger(topK) || topK === 0 || topK < -1 || topK > 1000)) e.top_k = "-1 (off) or 1 to 1000";
-  return e;
+export function duration(start: string | null | undefined, end?: string | null) {
+  if (!start) return "—";
+  const s = new Date(start).getTime();
+  const e = end ? new Date(end).getTime() : Date.now();
+  const mins = Math.max(0, Math.round((e - s) / 60000));
+  const h = Math.floor(mins / 60);
+  return h ? `${h} h ${String(mins % 60).padStart(2, "0")} min` : `${mins} min`;
 }
 
-const opt = (v: string) => (v.trim() ? v.trim() : null);
-const optNum = (v: string) => (v.trim() ? Number(v) : null);
+/** Trial phases in words (the database keeps short codes). */
+export const PHASE_LABEL: Record<string, string> = {
+  baseline: "Baseline", A: "Phase A", B: "Phase B", retest: "Re-test", stability: "Stability", fallback: "Fallback",
+  verify: "Verify",
+};
+export const phaseLabel = (p: string | null | undefined) => (p ? PHASE_LABEL[p] ?? p : "—");
 
-export default function SubmitJobPage() {
-  const [f, setF] = useState<Form>(EMPTY);
-  const [errors, setErrors] = useState<Errors>({});
-  const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const mode = params.get("mode") === "yaml" ? "yaml" : "form";
-  const qc = useQueryClient();
-  const { data: servers } = useQuery({ queryKey: ["servers"], queryFn: () => get<Server[]>("/settings/servers") });
-  const { data: perf } = useQuery({ queryKey: ["settings", "performance"], queryFn: () => get<SettingsSection>("/settings/performance") });
-  const stabilityMin = Number(perf?.stability_minutes ?? 30);
-  const target = servers?.find((s) => s.enabled && s.role === "test");
-  const images = (target?.last_check?.images ?? []).filter((i) => i.sglang).map((i) => i.tag);
-
-  const set = (k: keyof Form) => (e: { target: { value: string } }) => {
-    setF((s) => ({ ...s, [k]: e.target.value }));
-    if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
-  };
-  type Extra = { hint?: string; placeholder?: string; inputMode?: "decimal" | "numeric"; multiline?: boolean };
-  const field = (k: keyof Form, label: string, { hint, multiline, ...extra }: Extra = {}) => multiline
-    ? <TextArea label={label} value={f[k]} onChange={set(k)} error={!!errors[k]} helperText={errors[k] ?? hint} rows={3}
-        inputStyle={{ fontFamily: "var(--mono)", fontSize: 13 }} {...extra} />
-    : <TextField label={label} value={f[k]} onChange={set(k)} error={!!errors[k]} helperText={errors[k] ?? hint} {...extra} />;
-  const select = (k: keyof Form, label: string, options: { value: string; label: string }[], hint?: string) => (
-    <Select label={label} value={f[k]} onChange={set(k)} helperText={hint} options={options} />
-  );
-
-  const submit = useMutation({
-    mutationFn: () => post<Job>("/jobs", {
-      model_name: f.model_name.trim(), model_path: f.model_path.trim(), base_accuracy: Number(f.base_accuracy),
-      docker_command: opt(f.docker_command), image: opt(f.image),
-      eval_settings: {
-        thinking: f.thinking, max_tokens: optNum(f.max_tokens), temperature: optNum(f.temperature),
-        presence_penalty: optNum(f.presence_penalty), top_k: optNum(f.top_k),
-      },
-      goal: { metric: f.metric, concurrency: Number(f.concurrency || 64), ttft_p95_ms: optNum(f.ttft_p95_ms),
-        tpot_p95_ms: optNum(f.tpot_p95_ms) },
-      workload: f.workload,
-      extra_paths: { fp8: opt(f.fp8), bf16: opt(f.bf16), nvfp4: opt(f.nvfp4), draft: opt(f.draft) },
-      hf_model_id: opt(f.hf_model_id), pins: { pin: opt(f.pin), exclude: opt(f.exclude) },
-      history_mode: f.history_mode || null, priority: Number(f.priority || 0),
-    }),
-    onSuccess: (job) => { qc.invalidateQueries({ queryKey: ["jobs"] }); navigate(`/jobs/${job.id}`); },
-  });
-
-  const onSubmit = () => {
-    const e = validate(f);
-    setErrors(e);
-    if (Object.keys(e).length === 0) submit.mutate();
-  };
-
-  const section = (n: number, t: string, note?: string) => (
-    <div className="row" style={{ gap: 10, margin: "28px 0 14px", alignItems: "baseline" }}>
-      <span className="overline" style={{ color: "var(--primary)" }}>{String(n).padStart(2, "0")}</span>
-      <span className="subtitle">{t}</span>
-      {note && <span className="text-xs muted">{note}</span>}
-    </div>
-  );
-  const G = 16;
-
-  return (
-    <Grid>
-      <Col xs={12} lg={8}>
-        <Card>
-          <CardBody>
-            <Tabs value={mode} onChange={(v) => setParams(v === "yaml" ? { mode: "yaml" } : {}, { replace: true })}
-              items={[
-                { value: "form", label: "Single job", icon: <EditIcon size={16} /> },
-                { value: "yaml", label: "Upload YAML", icon: <UploadIcon size={16} /> },
-              ]} />
-            {mode === "yaml" ? <BatchUpload /> : (<>
-            {section(1, "Model")}
-            <Grid gap={G}>
-              <Col xs={12} sm={6}>{field("model_name", "Job name *")}</Col>
-              <Col xs={12} sm={6}>{field("base_accuracy", "Base accuracy — GSM8K % *", { inputMode: "decimal" })}</Col>
-              <Col xs={12}>{field("model_path", `Model path on ${target ? serverLabel(target) : "the GPU server"} *`, { hint: "Folder with config.json, tokenizer and safetensors weights", placeholder: "/data/models/my-model" })}</Col>
-            </Grid>
-
-            {section(2, "Launch command", "optional")}
-            <Grid gap={G}>
-              <Col xs={12}>{field("docker_command", "Docker command", { multiline: true, placeholder: "docker run … sglang serve …   (empty = SGLang cookbook recipe for this model)", hint: "Used as written (docker options, env, mounts, SGLang settings). Only GPUs, port, container name, restart and metrics are set by the system." })}</Col>
-              <Col xs={12}>
-                {select("image", "SGLang image", [
-                  { value: "", label: f.docker_command.trim() ? "From your Docker command" : `Default — ${target?.default_image ?? "server default"}` },
-                  ...images.filter((i) => i !== target?.default_image).map((i) => ({ value: i, label: i })),
-                ])}
-              </Col>
-            </Grid>
-
-            {section(3, "Evaluation settings", "optional — empty = the model profile's values, else the defaults")}
-            <Grid gap={G}>
-              <Col xs={12} sm={4}>
-                {select("thinking", "Thinking", [{ value: "recipe", label: "Model default" }, { value: "on", label: "On" }, { value: "off", label: "Off" }])}
-              </Col>
-              <Col xs={12} sm={4}>{field("max_tokens", "Max tokens", { placeholder: "from profile" })}</Col>
-              <Col xs={12} sm={4}>{field("temperature", "Temperature", { placeholder: "from profile" })}</Col>
-              <Col xs={12} sm={4}>{field("presence_penalty", "Presence penalty", { placeholder: "from profile", hint: "-2 to 2; discourages repeating. High values can lower GSM8K (it penalises numbers too)", inputMode: "decimal" })}</Col>
-              <Col xs={12} sm={4}>{field("top_k", "Top-k", { placeholder: "from profile", hint: "-1 = off", inputMode: "numeric" })}</Col>
-            </Grid>
-
-            {section(4, "Goal")}
-            <Grid gap={G}>
-              <Col xs={12} sm={4}>
-                {select("metric", "Optimize for", [
-                  { value: "tps_per_gpu", label: "Throughput — tok/s per GPU" }, { value: "ttft", label: "Lowest TTFT" }, { value: "tpot", label: "Lowest TPOT" },
-                ])}
-              </Col>
-              <Col xs={12} sm={4}>
-                {select("concurrency", "Target concurrency", ["1", "16", "64", "256"].map((c) => ({ value: c, label: `c${c}` })))}
-              </Col>
-              <Col xs={12} sm={4}>
-                {select("workload", "Workload", [
-                  { value: "random-8k-1k", label: "8k in / 1k out (cookbook)" }, { value: "chat-1k-1k", label: "Chat 1k / 1k" },
-                  { value: "reasoning-1k-8k", label: "Reasoning 1k / 8k" },
-                ])}
-              </Col>
-              <Col xs={12} sm={6}>{field("ttft_p95_ms", "Limit: TTFT p95 (ms, optional)")}</Col>
-              <Col xs={12} sm={6}>{field("tpot_p95_ms", "Limit: TPOT p95 (ms, optional)")}</Col>
-            </Grid>
-
-            {section(5, "Extra files", "optional")}
-            <Grid gap={G}>
-              <Col xs={12} sm={4}>{field("fp8", "FP8 checkpoint path")}</Col>
-              <Col xs={12} sm={4}>{field("bf16", "BF16 checkpoint path")}</Col>
-              <Col xs={12} sm={4}>{field("nvfp4", "NVFP4 checkpoint path")}</Col>
-              <Col xs={12} sm={6}>{field("draft", "Draft model path (speculative decoding)")}</Col>
-              <Col xs={12} sm={6}>{field("hf_model_id", "Hugging Face model ID", { hint: "To download missing tokenizer files" })}</Col>
-            </Grid>
-
-            {section(6, "Advanced")}
-            <Grid gap={G}>
-              <Col xs={12} sm={6}>{field("pin", "Always use (pin)", { placeholder: "e.g. --tp 8" })}</Col>
-              <Col xs={12} sm={6}>{field("exclude", "Never use (exclude)", { placeholder: "e.g. --kv-cache-dtype nvfp4" })}</Col>
-              <Col xs={12} sm={6}>
-                {select("history_mode", "If this model was tested before", [
-                  { value: "", label: "Automatic" }, { value: "verify", label: "Verify only" },
-                  { value: "reuse", label: "Search again, reuse history" }, { value: "fresh", label: "Fresh search" },
-                ], "Default: verify only when model and setup are unchanged")}
-              </Col>
-              <Col xs={12} sm={6}>
-                {select("priority", "Priority", [0, 1, 2, 3, 5, 10].map((p) => ({ value: String(p), label: p === 0 ? "Normal (0)" : String(p) })),
-                  "Higher runs first among waiting jobs")}
-              </Col>
-            </Grid>
-
-            <div className="divider" style={{ margin: "28px 0 20px" }} />
-            {Object.keys(errors).length > 0 && <Alert tone="error" className="mb-16">Please fix the highlighted fields.</Alert>}
-            {submit.isError && <Alert tone="error" className="mb-16">{(submit.error as Error).message}</Alert>}
-            <Row gap={8} justify="flex-end">
-              <Button onClick={() => navigate("/jobs")}>Cancel</Button>
-              <Button variant="solid" onClick={onSubmit} disabled={submit.isPending}>{submit.isPending ? "Submitting…" : "Submit job"}</Button>
-            </Row>
-            </>)}
-          </CardBody>
-        </Card>
-      </Col>
-      <Col xs={12} lg={4}>
-        <Card style={{ position: "sticky", top: 84 }}>
-          <CardBody>
-            <CardHeader title="What happens next" />
-            <ol className="steps-list">
-              <li>Checks the path, files and image on {target ? serverLabel(target) : "the GPU server"}; the recipe agent searches GitHub and LMSYS</li>
-              <li>Waits until the server is free</li>
-              <li>Baseline with the safest config</li>
-              <li>Phase A — accuracy loop (GSM8K)</li>
-              <li>Phase B — performance search, stops on plateau</li>
-              <li>Re-test top 2 · full GSM8K · {stabilityMin}-min stability test</li>
-              <li>Validation report + proposed deployment command</li>
-            </ol>
-            {!target && servers && <Alert tone="warning" className="mt-16">No GPU server with role “test” — add one in Settings.</Alert>}
-          </CardBody>
-        </Card>
-      </Col>
-    </Grid>
-  );
-}
-
-
-
-/* ===== FILE: src/pages/Recipes/RecipesPage.tsx ===== */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Badge, Button, Card, CardBody, CardHeader, Col, Grid, Loading, Row, Table } from "../../ui";
-import { get, post } from "../../api/client";
-import type { Recipe } from "../../api/jobs";
-import { SourceChip } from "../../components/common/Chips";
-import { dateTime } from "../../utils/format";
-import { BookIcon } from "../../ui/icons";
-
-/** Up to two letters for the family badge: "Llama-3.1" → "LL", "Kimi-K2" → "KK". */
-const initials = (family: string) => {
-  const words = family.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
-  const two = words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : family.replace(/[^A-Za-z]/g, "").slice(0, 2);
-  return two.toUpperCase() || "?";
+/** Phase B search groups in words. */
+export const GROUP_LABEL: Record<string, string> = {
+  start: "Starting point", candidates: "Ready-made configs", parallelism: "Parallelism", speculative: "Speculative",
+  speculative_settings: "Speculative", memory: "Memory", kernels: "Kernels", small_flags: "Small flags",
 };
 
-
-export default function RecipesPage() {
-  const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ["recipes"], queryFn: () => get<Recipe[]>("/recipes") });
-  const act = useMutation({
-    mutationFn: ({ id, action }: { id: number; action: "approve" | "reject" }) => post(`/recipes/${id}/${action}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["recipes"] }),
-  });
-  if (isLoading) return <Loading />;
-  if (error || !data) return <Alert tone="error">{(error as Error)?.message}</Alert>;
-  const drafts = data.filter((r) => r.status === "draft");
-  const library = data.filter((r) => r.status !== "draft");
-  const cellTotal = library.reduce((n, r) => n + (r.cells ?? []).length, 0);
-  const verifiedTotal = library.reduce((n, r) => n + (r.cells ?? []).filter((c) => c.verified).length, 0);
-
-  return (
-    <Grid className="recipes-page">
-      <Col xs={12} lg={8}>
-        <Card className="rt-card">
-          <div className="rt-head">
-            <span className="card-ico"><BookIcon size={18} /></span>
-            <div className="grow minw0">
-              <div className="rt-title">Serving recipes</div>
-              <div className="text-xs muted">{library.length} {library.length === 1 ? "recipe" : "recipes"} · {verifiedTotal} of {cellTotal} setups verified on our GPU</div>
-            </div>
-          </div>
-          <Table className="rt">
-            <thead><tr><th>Model family</th><th>Source</th><th>Setups for our GPU</th><th>Image</th><th>Status</th><th className="right">Updated</th></tr></thead>
-            <tbody>
-              {library.map((r, i) => {
-                const cells = r.cells ?? [];
-                const ok = cells.filter((c) => c.verified).length;
-                const pct = cells.length ? Math.round((ok / cells.length) * 100) : 0;
-                const image = r.docker_images ? Object.values(r.docker_images)[0] : null;
-                const [date, time] = dateTime(r.fetched_at).split(", ");
-                return (
-                  <tr key={r.id} className={r.status === "active" ? undefined : "is-off"} style={{ animationDelay: `${Math.min(i, 12) * 0.04}s` }}>
-                    <td>
-                      <div className="rt-fam">
-                        <span className="rt-mono">{initials(r.model_family)}</span>
-                        <div className="minw0">
-                          <div className="rt-name truncate" title={r.model_family}>{r.model_family}</div>
-                          <div className="rt-sub truncate" title={r.source_ref ?? ""}>{r.source_ref ?? "no source file"}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td><SourceChip source={r.source} /></td>
-                    <td>
-                      <div className="rt-meter" title={`${ok} of ${cells.length} setups verified`}>
-                        <div className="rt-meter-t"><b className="num">{ok}</b><span>/ {cells.length} verified</span></div>
-                        <div className="rt-track"><i style={{ width: `${pct}%` }} /></div>
-                      </div>
-                    </td>
-                    <td><span className={image ? "rt-image" : "rt-image is-default"} title={image ?? "default image"}>{image ?? "default"}</span></td>
-                    <td><Badge tone={r.status === "active" ? "success" : r.status === "rejected" ? "error" : "neutral"} label={r.status} /></td>
-                    <td className="right"><div className="rt-date">{date}</div>{time && <div className="rt-sub">{time}</div>}</td>
-                  </tr>
-                );
-              })}
-              {library.length === 0 && (
-                <tr><td colSpan={6} className="tc muted" style={{ padding: 32 }}>No recipes yet. They arrive from the SGLang cookbook when a job is created.</td></tr>
-              )}
-            </tbody>
-          </Table>
-        </Card>
-        <p className="text-sm muted mt-12">
-          Recipes come from the SGLang cookbook data files (refreshed when a job is created) and from approved recipe-agent finds.
-        </p>
-      </Col>
-      <Col xs={12} lg={4}>
-        <Card><CardBody>
-          <CardHeader title="Waiting for approval" right={drafts.length > 0 ? <Badge tone="warning" label={drafts.length} /> : undefined} />
-          {drafts.length === 0 && <p className="text-sm muted mb-16">Nothing to approve.</p>}
-          {drafts.length > 0 && (
-            <div className="rt-drafts">
-              {drafts.map((r) => (
-                <div key={r.id} className="panel" style={{ padding: 14 }}>
-                  <div className="text-sm fw-600">{r.model_family}</div>
-                  <div className="text-xs muted">From the recipe agent · {r.source_ref}</div>
-                  <Row gap={8} wrap className="mt-12">
-                    <Button size="sm" variant="solid" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "approve" })}>Approve — make permanent</Button>
-                    <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: r.id, action: "reject" })}>Reject</Button>
-                  </Row>
-                </div>
-              ))}
-            </div>
-          )}
-          {act.isError && <Alert tone="error" className="mb-12">{(act.error as Error).message}</Alert>}
-          <p className="text-sm muted">Agent candidates are tried automatically in jobs; only making them permanent needs approval.</p>
-        </CardBody></Card>
-      </Col>
-    </Grid>
-  );
-}
+export const GOAL_LABEL: Record<string, string> = { tps_per_gpu: "tok/s per GPU", ttft: "lowest TTFT", tpot: "lowest TPOT" };
+export const goalText = (g: { metric?: string; concurrency?: number } | null | undefined) =>
+  g ? `${GOAL_LABEL[g.metric ?? "tps_per_gpu"] ?? g.metric} @ c${g.concurrency ?? 64}` : "—";
 
 
-
-/* ===== FILE: src/pages/Reports/ReportsPage.tsx ===== */
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, ButtonGroup, Card, Empty, Loading, Table, Tabs } from "../../ui";
-import { DocumentIcon, DownloadIcon } from "../../ui/icons";
-import { get } from "../../api/client";
-import type { Report } from "../../api/jobs";
-import { dateOnly } from "../../utils/format";
-
-const FORMATS = [["xlsx", "Excel"], ["md", "Markdown"], ["csv", "CSV"], ["json", "JSON"]] as const;
-
-/** Day of the month for the badge ("03"), from the report's start date. */
-const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "–" : String(d.getDate()).padStart(2, "0"); };
-
-export default function ReportsPage() {
-  const [type, setType] = useState<"daily" | "weekly">("daily");
-  const { data, isLoading, error } = useQuery({ queryKey: ["reports", type], queryFn: () => get<Report[]>(`/reports?type=${type}`) });
-  return (
-    <div>
-      <Tabs value={type} onChange={setType}
-        items={[{ value: "daily", label: "Daily reports" }, { value: "weekly", label: "Weekly reports" }]} />
-      {isLoading && <Loading />}
-      {error && <Alert tone="error">{(error as Error).message}</Alert>}
-      {data && data.length === 0 && <Empty>No {type} reports yet — the first one is created at the scheduled time.</Empty>}
-      {data && data.length > 0 && (
-        <Card className="rt-card">
-          <div className="rt-head">
-            <span className="card-ico"><DocumentIcon size={18} /></span>
-            <div className="grow minw0">
-              <div className="rt-title">{type === "daily" ? "Daily reports" : "Weekly reports"}</div>
-              <div className="text-xs muted">{data.length} {data.length === 1 ? "report" : "reports"} · download any of them as Excel, Markdown, CSV or JSON</div>
-            </div>
-          </div>
-          <Table className="rt">
-            <thead><tr><th>Report</th><th>Summary</th><th className="right">Download</th></tr></thead>
-            <tbody>
-              {data.map((r, i) => {
-                const metrics = r.summary?.metrics ?? [];
-                return (
-                  <tr key={r.id} style={{ animationDelay: `${Math.min(i, 12) * 0.04}s` }}>
-                    <td>
-                      <div className="rt-fam">
-                        <span className={type === "daily" ? "rt-mono" : "rt-mono sky"} title={dateOnly(r.period_start)}>{type === "daily" ? day(r.period_start) : "W"}</span>
-                        <div className="minw0">
-                          <div className="rt-name nowrap">{type === "daily" ? dateOnly(r.period_start) : `${dateOnly(r.period_start)} – ${dateOnly(r.period_end)}`}</div>
-                          <div className="rt-sub">{type === "daily" ? "Daily report" : "Weekly report"}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ minWidth: 260 }}>
-                      {metrics.length === 0 ? <span className="faint">—</span> : (
-                        <div className="rt-chips">
-                          {metrics.map((m) => (
-                            <span key={m.name} className="rt-chip"
-                              title={m.target ? `${m.name}: ${m.value} (target ${m.target})` : `${m.name}: ${m.value}`}>
-                              {m.name} <b>{m.value}</b>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td className="right nowrap">
-                      {/* one compact row of download buttons */}
-                      <ButtonGroup>
-                        {FORMATS.map(([f, l], k) => (
-                          <Button key={f} size="sm" variant="outline" href={`/api/reports/${r.id}/download?format=${f}`}
-                            startIcon={k === 0 ? <DownloadIcon size={14} /> : undefined}>{l}</Button>
-                        ))}
-                      </ButtonGroup>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </Table>
-        </Card>
-      )}
-      {type === "weekly" && (
-        <p className="text-sm muted mt-16">
-          Weekly report: the 5 utilization metrics (GPU utilization %, MFU %, daily tokens, models validated / month, job completion %), the run log of the week and next week's queue plan.
-        </p>
-      )}
-    </div>
-  );
-}
-
-
-
-/* ===== FILE: src/pages/Explorer/ExplorerPage.tsx ===== */
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Card, CardBody, Col, Grid, Loading, Select, Table, TextField } from "../../ui";
-import { ExploreIcon, SearchIcon } from "../../ui/icons";
-import { get } from "../../api/client";
-import type { ExplorerRow } from "../../api/jobs";
-import { SourceChip, StatusChip } from "../../components/common/Chips";
-import { dateTime, num, phaseLabel, pp } from "../../utils/format";
-
-/** Up to two letters for the model badge: "Llama-3.1-70B" → "LL", "Qwen2.5-32B" → "QW". */
-const initials = (name: string) => {
-  const words = name.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
-  const two = words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : name.replace(/[^A-Za-z]/g, "").slice(0, 2);
-  return two.toUpperCase() || "?";
-};
-
-const SHOWN = 6;   // tags per row; the full list shows on hover
-
-function settingsText(config: Record<string, unknown>) {
-  return Object.entries(config).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join("\n");
-}
-
-/** A trial's settings as small tags: "tp 4", "kv_cache_dtype fp8_e4m3", "enable_dp_attention" (true). */
-function SettingTags({ config }: { config: Record<string, unknown> }) {
-  const items = Object.entries(config).filter(([, v]) => v !== null && v !== false && v !== undefined);
-  return (
-    <div className="rt-chips">
-      {items.slice(0, SHOWN).map(([k, v]) => (
-        <span key={k} className="rt-chip mono">{v === true ? k : <>{k} <b>{typeof v === "object" ? JSON.stringify(v) : String(v)}</b></>}</span>
-      ))}
-      {items.length > SHOWN && <span className="rt-chip more">+{items.length - SHOWN}</span>}
-    </div>
-  );
-}
-
-const PARAMS = ["", "tp", "dp", "ep", "speculative_algorithm", "speculative_num_steps", "kv_cache_dtype", "weights",
-  "mem_fraction_static", "cuda_graph_max_bs", "attention_backend", "enable_dp_attention"];
-
-export default function ExplorerPage() {
-  const [form, setForm] = useState({ model: "", param: "", value: "", source: "" });
-  const [query, setQuery] = useState(form);
-  const navigate = useNavigate();
-  const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString();
-  const { data, isLoading, error } = useQuery({ queryKey: ["explorer", qs], queryFn: () => get<ExplorerRow[]>(`/trials/search?${qs}`) });
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  return (
-    <div>
-      <Card className="mb-16">
-        <CardBody as="form" onSubmit={(e) => { e.preventDefault(); setQuery(form); }}>
-          <Grid gap={14} style={{ alignItems: "end" }}>
-            <Col xs={12} sm={6} md={3}><TextField label="Model contains" placeholder="e.g. qwen" value={form.model} onChange={set("model")} /></Col>
-            <Col xs={12} sm={6} md={3}>
-              <Select label="Parameter" value={form.param} onChange={set("param")}
-                options={PARAMS.map((p) => ({ value: p, label: p || "Any" }))} />
-            </Col>
-            <Col xs={12} sm={6} md={2}><TextField label="Value" value={form.value} onChange={set("value")} disabled={!form.param} /></Col>
-            <Col xs={12} sm={6} md={2}>
-              <Select label="Source" value={form.source} onChange={set("source")}
-                options={["", "cookbook", "agent", "planner", "profile", "user", "reused"].map((s) => ({ value: s, label: s || "Any" }))} />
-            </Col>
-            <Col xs={12} md={2}><Button type="submit" variant="solid" fullWidth startIcon={<SearchIcon size={16} />}>Search</Button></Col>
-          </Grid>
-        </CardBody>
-      </Card>
-      {isLoading && <Loading />}
-      {error && <Alert tone="error">{(error as Error).message}</Alert>}
-      {data && (
-        <Card className="rt-card">
-          <div className="rt-head">
-            <span className="card-ico"><ExploreIcon size={18} /></span>
-            <div className="grow minw0">
-              <div className="rt-title">Trials</div>
-              <div className="text-xs muted">{data.length} {data.length === 1 ? "trial" : "trials"} match · click a row to open the trial</div>
-            </div>
-          </div>
-          <Table hover className="rt">
-            <thead><tr><th>Model</th><th>Phase</th><th>Key settings</th><th>Source</th><th className="right">tok/s/GPU</th><th className="right">GSM8K vs base</th><th>Status</th><th className="right">Finished</th></tr></thead>
-            <tbody>
-              {data.map((r, i) => {
-                const [date, time] = dateTime(r.finished_at).split(", ");
-                return (
-                  <tr key={r.trial_id} onClick={() => navigate(`/trials/${r.trial_id}`)} style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}>
-                    <td>
-                      <div className="rt-fam">
-                        <span className="rt-mono">{initials(r.model_name)}</span>
-                        <div className="minw0">
-                          <div className="rt-name truncate" title={r.model_name} style={{ maxWidth: 200 }}>{r.model_name}</div>
-                          <div className="rt-sub num">Job #{r.job_id} · trial {r.trial_number}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td><span className="rt-chip">{phaseLabel(r.phase)}</span></td>
-                    <td style={{ maxWidth: 440 }} title={settingsText(r.config)}><SettingTags config={r.config} /></td>
-                    <td><SourceChip source={r.source} /></td>
-                    <td className="right"><span className="rt-big num">{num(r.tps_per_gpu)}</span></td>
-                    <td className="right nowrap num fw-600">{pp(r.accuracy_delta_pp)}</td>
-                    <td><StatusChip status={r.status} /></td>
-                    <td className="right"><div className="rt-date">{date}</div>{time && <div className="rt-sub">{time}</div>}</td>
-                  </tr>
-                );
-              })}
-              {data.length === 0 && <tr><td colSpan={8} className="tc muted" style={{ padding: 32 }}>No trials match.</td></tr>}
-            </tbody>
-          </Table>
-        </Card>
-      )}
-      <p className="text-sm muted mt-12">
-        Every trial of every job is kept. The Parameter Planner uses the same history to start new jobs from values that worked before.
-      </p>
-    </div>
-  );
-}
-
-
-
-/* ===== FILE: package-lock.json ===== */
-{
-  "name": "model-eval-frontend",
-  "version": "1.0.0",
-  "lockfileVersion": 3,
-  "requires": true,
-  "packages": {
-    "": {
-      "name": "model-eval-frontend",
-      "version": "1.0.0",
-      "dependencies": {
-        "@fontsource-variable/jetbrains-mono": "5.3.0",
-        "@tanstack/react-query": "5.59.0",
-        "react": "18.3.1",
-        "react-dom": "18.3.1",
-        "react-router-dom": "6.26.2",
-        "recharts": "2.13.0"
-      },
-      "devDependencies": {
-        "@types/react": "18.3.11",
-        "@types/react-dom": "18.3.0",
-        "@vitejs/plugin-react": "4.3.2",
-        "typescript": "5.6.2",
-        "vite": "5.4.8"
-      }
-    },
-    "node_modules/@babel/code-frame": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.7.tgz",
-      "integrity": "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/helper-validator-identifier": "^7.29.7",
-        "js-tokens": "^4.0.0",
-        "picocolors": "^1.1.1"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/compat-data": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/compat-data/-/compat-data-7.29.7.tgz",
-      "integrity": "sha512-locTkQyKvwIEgBzVrn8693ebc97F2U8ZHjbXwDXJ5Fn2TCpNwTlKcaKLkdHop5c/icOFE7qt7Q9JC5hnKNa6Gg==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/core": {
-      "version": "7.29.13",
-      "resolved": "https://registry.npmjs.org/@babel/core/-/core-7.29.13.tgz",
-      "integrity": "sha512-j1nvOQCZYSgp7HLmisnCXFTpVvFODiijQ9QHkORfGKWH6YDtskTEeCJS7eV545GZ9UBzrq0e2xsOd5QQ5PjIqw==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/code-frame": "^7.29.7",
-        "@babel/generator": "^7.29.13",
-        "@babel/helper-compilation-targets": "^7.29.13",
-        "@babel/helper-module-transforms": "^7.29.13",
-        "@babel/helpers": "^7.29.13",
-        "@babel/parser": "^7.29.13",
-        "@babel/template": "^7.29.7",
-        "@babel/traverse": "^7.29.13",
-        "@babel/types": "^7.29.11",
-        "@jridgewell/remapping": "^2.3.5",
-        "convert-source-map": "^2.0.0",
-        "debug": "^4.1.0",
-        "gensync": "^1.0.0-beta.2",
-        "json5": "^2.2.3",
-        "semver": "^6.3.1"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      },
-      "funding": {
-        "type": "opencollective",
-        "url": "https://opencollective.com/babel"
-      }
-    },
-    "node_modules/@babel/core/node_modules/convert-source-map": {
-      "version": "2.0.0",
-      "resolved": "https://registry.npmjs.org/convert-source-map/-/convert-source-map-2.0.0.tgz",
-      "integrity": "sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==",
-      "dev": true,
-      "license": "MIT"
-    },
-    "node_modules/@babel/generator": {
-      "version": "7.29.14",
-      "resolved": "https://registry.npmjs.org/@babel/generator/-/generator-7.29.14.tgz",
-      "integrity": "sha512-qSY56jgW5JnSXzuekLVil6zaOQxOCtOHidr65KkaMBw772IuAY28Qx4ZykAcDn8+FRF15qk80XzKwgSc/RYW6g==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/parser": "^7.29.14",
-        "@babel/types": "^7.29.14",
-        "@jridgewell/gen-mapping": "^0.3.12",
-        "@jridgewell/trace-mapping": "^0.3.28",
-        "jsesc": "^3.0.2"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/helper-compilation-targets": {
-      "version": "7.29.13",
-      "resolved": "https://registry.npmjs.org/@babel/helper-compilation-targets/-/helper-compilation-targets-7.29.13.tgz",
-      "integrity": "sha512-8WxJ4/Vmes3ghacj8VOJy3NW8eyHiFY/4thU/LSBuBE470+igjR/j1ZTNn8fV5VdNrLx6iXUwig526UdOvfP0w==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/compat-data": "^7.29.7",
-        "@babel/helper-validator-option": "^7.29.7",
-        "browserslist": "^4.24.0",
-        "lru-cache": "^5.1.1",
-        "semver": "^6.3.1"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/helper-globals": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/helper-globals/-/helper-globals-7.29.7.tgz",
-      "integrity": "sha512-3nQVUAtvkKH9zahfWgw96Jc/uFOmjACE1kQz82E2lqWmHBgjzbNlsC22nuQTfahmWeQtTq5nQ/4Nnd2A1wj4zA==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/helper-module-imports": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/helper-module-imports/-/helper-module-imports-7.29.7.tgz",
-      "integrity": "sha512-ejHwrQQYcm9xnTivShn2IDOlIzInN34AXskvq9QicvCtEzq1Vzclu/tKF8Jq1Cg8JG2GL6/EmjgsCT7lXepE3g==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/traverse": "^7.29.7",
-        "@babel/types": "^7.29.7"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/helper-module-transforms": {
-      "version": "7.29.14",
-      "resolved": "https://registry.npmjs.org/@babel/helper-module-transforms/-/helper-module-transforms-7.29.14.tgz",
-      "integrity": "sha512-2XDvQVd9JESaOgGc4jT2/jquTAO7ppA5noTZQqH+MmZ89yjCzScLwtCPbWtkPZylL+TLWR49IwWmk+QkRR4GsA==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/helper-module-imports": "^7.29.7",
-        "@babel/helper-validator-identifier": "^7.29.7",
-        "@babel/traverse": "^7.29.14"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      },
-      "peerDependencies": {
-        "@babel/core": "^7.0.0"
-      }
-    },
-    "node_modules/@babel/helper-plugin-utils": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/helper-plugin-utils/-/helper-plugin-utils-7.29.7.tgz",
-      "integrity": "sha512-G7sHYigPY17oO5SYWnfD/0MTBwVR781S/JI643e/JhUYgVgWE/61SoW3NH9KWUKyKq5LVh3npif99Wkt6j86Jw==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/helper-string-parser": {
-      "version": "7.29.14",
-      "resolved": "https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.14.tgz",
-      "integrity": "sha512-CXvKMFvM80ihI7Vox9jb+kQjnyjESQNPM+vB7U0Zz6TWuZA+Z/FL0QPMH300h33qJtIx+REeBhXqWOPW48TcAQ==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/helper-validator-identifier": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.7.tgz",
-      "integrity": "sha512-qehxGkRj55h/ff8EMaJ+cYhyaKlHIxqYDn682wQD7RNp9UujOQsHog2uS0r2vzr4pW+sXf90NeeayjcNaX3fFg==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/helper-validator-option": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/helper-validator-option/-/helper-validator-option-7.29.7.tgz",
-      "integrity": "sha512-N9ZErrD+yW5geCDtBqnOoxmR8+tNKiGuxKlDpuJxfsqpa2dFcexaziGAE/qoHLiDDreVNMupxGmSoNlyvsA3gw==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/helpers": {
-      "version": "7.29.14",
-      "resolved": "https://registry.npmjs.org/@babel/helpers/-/helpers-7.29.14.tgz",
-      "integrity": "sha512-6E3Mi1r0B0umq6vmZa4/78q+64fqO2YY0THUdjDPKUCKhNb0yQy5NQIaPHCSD3ryTgiTss//P4JsWS80AsZ6LQ==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/template": "^7.29.7",
-        "@babel/types": "^7.29.14"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/parser": {
-      "version": "7.29.14",
-      "resolved": "https://registry.npmjs.org/@babel/parser/-/parser-7.29.14.tgz",
-      "integrity": "sha512-VL220vXuyO2z3rNIQwY7ftj9UwpqOt+33sH+sBWkOekbsSR2g7EEMnOx24ZlCH0xOA3DM/33SifVFGbnJD8r/w==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/types": "^7.29.14"
-      },
-      "bin": {
-        "parser": "bin/babel-parser.js"
-      },
-      "engines": {
-        "node": ">=6.0.0"
-      }
-    },
-    "node_modules/@babel/plugin-transform-react-jsx-self": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/plugin-transform-react-jsx-self/-/plugin-transform-react-jsx-self-7.29.7.tgz",
-      "integrity": "sha512-TL0hMc9xzy86VD31nUiwzd5otRAcyEPcsegCxolO0PvcXuH1v0kECe/UIznYFihpkvU5wg/jk4v0TTEFfm53fw==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/helper-plugin-utils": "^7.29.7"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      },
-      "peerDependencies": {
-        "@babel/core": "^7.0.0-0"
-      }
-    },
-    "node_modules/@babel/plugin-transform-react-jsx-source": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/plugin-transform-react-jsx-source/-/plugin-transform-react-jsx-source-7.29.7.tgz",
-      "integrity": "sha512-06IyK09H3wi4cGbhDBwp5gUGo0IKtnYa8tyTiephirPCK6fbobVGiXMMI5zLQ4aKEYP3wZ3ArU44o+8KMrSG/Q==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/helper-plugin-utils": "^7.29.7"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      },
-      "peerDependencies": {
-        "@babel/core": "^7.0.0-0"
-      }
-    },
-    "node_modules/@babel/runtime": {
-      "version": "7.29.14",
-      "resolved": "https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.14.tgz",
-      "integrity": "sha512-Y5tqevQaUAZhhj82BpYMNC1ssvLQTVAfwKdm8iy8qwmhvC2/CpcAu8OC+QEtjM7pMk7knx83u1Qj8gzkicyelw==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/template": {
-      "version": "7.29.7",
-      "resolved": "https://registry.npmjs.org/@babel/template/-/template-7.29.7.tgz",
-      "integrity": "sha512-puq+Gf35oI24FeN11LkoUQFqv9uwNeWpxXZi/Ji3rRIoKAzKnxRaZ+Gkj0vKS9ZCiTESfng1N9LyOyXvo+m+Gg==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/code-frame": "^7.29.7",
-        "@babel/parser": "^7.29.7",
-        "@babel/types": "^7.29.7"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/traverse": {
-      "version": "7.29.14",
-      "resolved": "https://registry.npmjs.org/@babel/traverse/-/traverse-7.29.14.tgz",
-      "integrity": "sha512-RAdQJrBgmIH1FWvN0X+1hoDxzMzlP4cv/1Zi4dn4tG1H0cTb+rw7CzUxQJhp1f4ANd8j5vH3fy8BAWFGkBDEsA==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/code-frame": "^7.29.7",
-        "@babel/generator": "^7.29.14",
-        "@babel/helper-globals": "^7.29.7",
-        "@babel/parser": "^7.29.14",
-        "@babel/template": "^7.29.7",
-        "@babel/types": "^7.29.14",
-        "debug": "^4.3.1"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@babel/types": {
-      "version": "7.29.14",
-      "resolved": "https://registry.npmjs.org/@babel/types/-/types-7.29.14.tgz",
-      "integrity": "sha512-UjI/dKmwJwT9pOszJitq2G6EObZPnsZUfdCr92z2TlF3EZK9J3EdfOKUrCzHl6wFthbzwhzl1Soc/UIwxRiq6w==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/helper-string-parser": "^7.29.14",
-        "@babel/helper-validator-identifier": "^7.29.7"
-      },
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/@esbuild/aix-ppc64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.21.5.tgz",
-      "integrity": "sha512-1SDgH6ZSPTlggy1yI6+Dbkiz8xzpHJEVAlF/AM1tHPLsf5STom9rwtjE4hKAF20FfXXNTFqEYXyJNWh1GiZedQ==",
-      "cpu": [
-        "ppc64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "aix"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/android-arm": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.21.5.tgz",
-      "integrity": "sha512-vCPvzSjpPHEi1siZdlvAlsPxXl7WbOVUBBAowWug4rJHb68Ox8KualB+1ocNvT5fjv6wpkX6o/iEpbDrf68zcg==",
-      "cpu": [
-        "arm"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "android"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/android-arm64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.21.5.tgz",
-      "integrity": "sha512-c0uX9VAUBQ7dTDCjq+wdyGLowMdtR/GoC2U5IYk/7D1H1JYC0qseD7+11iMP2mRLN9RcCMRcjC4YMclCzGwS/A==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "android"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/android-x64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.21.5.tgz",
-      "integrity": "sha512-D7aPRUUNHRBwHxzxRvp856rjUHRFW1SdQATKXH2hqA0kAZb1hKmi02OpYRacl0TxIGz/ZmXWlbZgjwWYaCakTA==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "android"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/darwin-arm64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.21.5.tgz",
-      "integrity": "sha512-DwqXqZyuk5AiWWf3UfLiRDJ5EDd49zg6O9wclZ7kUMv2WRFr4HKjXp/5t8JZ11QbQfUS6/cRCKGwYhtNAY88kQ==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "darwin"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/darwin-x64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.21.5.tgz",
-      "integrity": "sha512-se/JjF8NlmKVG4kNIuyWMV/22ZaerB+qaSi5MdrXtd6R08kvs2qCN4C09miupktDitvh8jRFflwGFBQcxZRjbw==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "darwin"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/freebsd-arm64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.21.5.tgz",
-      "integrity": "sha512-5JcRxxRDUJLX8JXp/wcBCy3pENnCgBR9bN6JsY4OmhfUtIHe3ZW0mawA7+RDAcMLrMIZaf03NlQiX9DGyB8h4g==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "freebsd"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/freebsd-x64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.21.5.tgz",
-      "integrity": "sha512-J95kNBj1zkbMXtHVH29bBriQygMXqoVQOQYA+ISs0/2l3T9/kj42ow2mpqerRBxDJnmkUDCaQT/dfNXWX/ZZCQ==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "freebsd"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-arm": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.21.5.tgz",
-      "integrity": "sha512-bPb5AHZtbeNGjCKVZ9UGqGwo8EUu4cLq68E95A53KlxAPRmUyYv2D6F0uUI65XisGOL1hBP5mTronbgo+0bFcA==",
-      "cpu": [
-        "arm"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-arm64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.21.5.tgz",
-      "integrity": "sha512-ibKvmyYzKsBeX8d8I7MH/TMfWDXBF3db4qM6sy+7re0YXya+K1cem3on9XgdT2EQGMu4hQyZhan7TeQ8XkGp4Q==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-ia32": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.21.5.tgz",
-      "integrity": "sha512-YvjXDqLRqPDl2dvRODYmmhz4rPeVKYvppfGYKSNGdyZkA01046pLWyRKKI3ax8fbJoK5QbxblURkwK/MWY18Tg==",
-      "cpu": [
-        "ia32"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-loong64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.21.5.tgz",
-      "integrity": "sha512-uHf1BmMG8qEvzdrzAqg2SIG/02+4/DHB6a9Kbya0XDvwDEKCoC8ZRWI5JJvNdUjtciBGFQ5PuBlpEOXQj+JQSg==",
-      "cpu": [
-        "loong64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-mips64el": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.21.5.tgz",
-      "integrity": "sha512-IajOmO+KJK23bj52dFSNCMsz1QP1DqM6cwLUv3W1QwyxkyIWecfafnI555fvSGqEKwjMXVLokcV5ygHW5b3Jbg==",
-      "cpu": [
-        "mips64el"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-ppc64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.21.5.tgz",
-      "integrity": "sha512-1hHV/Z4OEfMwpLO8rp7CvlhBDnjsC3CttJXIhBi+5Aj5r+MBvy4egg7wCbe//hSsT+RvDAG7s81tAvpL2XAE4w==",
-      "cpu": [
-        "ppc64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-riscv64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.21.5.tgz",
-      "integrity": "sha512-2HdXDMd9GMgTGrPWnJzP2ALSokE/0O5HhTUvWIbD3YdjME8JwvSCnNGBnTThKGEB91OZhzrJ4qIIxk/SBmyDDA==",
-      "cpu": [
-        "riscv64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-s390x": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.21.5.tgz",
-      "integrity": "sha512-zus5sxzqBJD3eXxwvjN1yQkRepANgxE9lgOW2qLnmr8ikMTphkjgXu1HR01K4FJg8h1kEEDAqDcZQtbrRnB41A==",
-      "cpu": [
-        "s390x"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/linux-x64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.21.5.tgz",
-      "integrity": "sha512-1rYdTpyv03iycF1+BhzrzQJCdOuAOtaqHTWJZCWvijKD2N5Xu0TtVC8/+1faWqcP9iBCWOmjmhoH94dH82BxPQ==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/netbsd-x64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.21.5.tgz",
-      "integrity": "sha512-Woi2MXzXjMULccIwMnLciyZH4nCIMpWQAs049KEeMvOcNADVxo0UBIQPfSmxB3CWKedngg7sWZdLvLczpe0tLg==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "netbsd"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/openbsd-x64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.21.5.tgz",
-      "integrity": "sha512-HLNNw99xsvx12lFBUwoT8EVCsSvRNDVxNpjZ7bPn947b8gJPzeHWyNVhFsaerc0n3TsbOINvRP2byTZ5LKezow==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "openbsd"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/sunos-x64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.21.5.tgz",
-      "integrity": "sha512-6+gjmFpfy0BHU5Tpptkuh8+uw3mnrvgs+dSPQXQOv3ekbordwnzTVEb4qnIvQcYXq6gzkyTnoZ9dZG+D4garKg==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "sunos"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/win32-arm64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.21.5.tgz",
-      "integrity": "sha512-Z0gOTd75VvXqyq7nsl93zwahcTROgqvuAcYDUr+vOv8uHhNSKROyU961kgtCD1e95IqPKSQKH7tBTslnS3tA8A==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "win32"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/win32-ia32": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.21.5.tgz",
-      "integrity": "sha512-SWXFF1CL2RVNMaVs+BBClwtfZSvDgtL//G/smwAc5oVK/UPu2Gu9tIaRgFmYFFKrmg3SyAjSrElf0TiJ1v8fYA==",
-      "cpu": [
-        "ia32"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "win32"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@esbuild/win32-x64": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.21.5.tgz",
-      "integrity": "sha512-tQd/1efJuzPC6rCFwEvLtci/xNFcTZknmXs98FYDfGE4wP9ClFV98nyKrzJKVPMhdDnjzLhdUyMX4PsQAPjwIw==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "win32"
-      ],
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/@fontsource-variable/jetbrains-mono": {
-      "version": "5.3.0",
-      "resolved": "https://registry.npmjs.org/@fontsource-variable/jetbrains-mono/-/jetbrains-mono-5.3.0.tgz",
-      "integrity": "sha512-F32xpS2NsGYoQi2ADSkKTgpJj7ozajsGgDJ8woTnqjmIB+dxDIqImjl4pXZVEExu8UFZ2ndhmX18EBS/hdz3Lw==",
-      "license": "OFL-1.1",
-      "funding": {
-        "url": "https://github.com/sponsors/ayuhito"
-      }
-    },
-    "node_modules/@jridgewell/gen-mapping": {
-      "version": "0.3.13",
-      "resolved": "https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz",
-      "integrity": "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@jridgewell/sourcemap-codec": "^1.5.0",
-        "@jridgewell/trace-mapping": "^0.3.24"
-      }
-    },
-    "node_modules/@jridgewell/remapping": {
-      "version": "2.3.5",
-      "resolved": "https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz",
-      "integrity": "sha512-LI9u/+laYG4Ds1TDKSJW2YPrIlcVYOwi2fUC6xB43lueCjgxV4lffOCZCtYFiH6TNOX+tQKXx97T4IKHbhyHEQ==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@jridgewell/gen-mapping": "^0.3.5",
-        "@jridgewell/trace-mapping": "^0.3.24"
-      }
-    },
-    "node_modules/@jridgewell/resolve-uri": {
-      "version": "3.1.3",
-      "resolved": "https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz",
-      "integrity": "sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.0.0"
-      }
-    },
-    "node_modules/@jridgewell/sourcemap-codec": {
-      "version": "1.6.0",
-      "resolved": "https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz",
-      "integrity": "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==",
-      "dev": true,
-      "license": "MIT"
-    },
-    "node_modules/@jridgewell/trace-mapping": {
-      "version": "0.3.31",
-      "resolved": "https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz",
-      "integrity": "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@jridgewell/resolve-uri": "^3.1.0",
-        "@jridgewell/sourcemap-codec": "^1.4.14"
-      }
-    },
-    "node_modules/@remix-run/router": {
-      "version": "1.19.2",
-      "resolved": "https://registry.npmjs.org/@remix-run/router/-/router-1.19.2.tgz",
-      "integrity": "sha512-baiMx18+IMuD1yyvOGaHM9QrVUPGGG0jC+z+IPHnRJWUAUvaKuWKyE8gjDj2rzv3sz9zOGoRSPgeBVHRhZnBlA==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=14.0.0"
-      }
-    },
-    "node_modules/@rollup/rollup-android-arm-eabi": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-arm-eabi/-/rollup-android-arm-eabi-4.68.5.tgz",
-      "integrity": "sha512-4iPGohjhOlA8ovAwOrHcbsLFw2X0lG49y2iWSlyLrRLJMO47D+XNM930CcGVQKPUpCsDfCdK3BV0y1ki6OBdhw==",
-      "cpu": [
-        "arm"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "android"
-      ]
-    },
-    "node_modules/@rollup/rollup-android-arm64": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-arm64/-/rollup-android-arm64-4.68.5.tgz",
-      "integrity": "sha512-mBK6NsYThYGRkGy8uX7fODOIT0YHz9UyvtYv/fhqdfEZw8Sg2kPiuUsQ8OmzRfq5ve0nHqZVDz2zLOy1xVaVzQ==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "android"
-      ]
-    },
-    "node_modules/@rollup/rollup-android-x64": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-x64/-/rollup-android-x64-4.68.5.tgz",
-      "integrity": "sha512-8D/A3B5bsLlBcVGsUN+IWcA0wreB+Fvmvs3PLBHyEq3itxGefdPsubG/tPHvezUKPTDAh05YoutzsVFDxkcrJQ==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "android"
-      ]
-    },
-    "node_modules/@rollup/rollup-darwin-arm64": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-darwin-arm64/-/rollup-darwin-arm64-4.68.5.tgz",
-      "integrity": "sha512-xJVTzKZnwwQsQ5WA9cV4Q8l1SVYF9UyVa/3ECoCFfgtow4MUt7HcI3AB8Hwa/4790fimHPXzYfsuyMp67ErQ8w==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "darwin"
-      ]
-    },
-    "node_modules/@rollup/rollup-darwin-x64": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-darwin-x64/-/rollup-darwin-x64-4.68.5.tgz",
-      "integrity": "sha512-0Ft351J6xgaXhBtsRtV1qC1iFRSGzOoEpqbfIw5kPA1/R2ldOON8IVHx15XK6X46OI1QvxkETmWT+BIQxfHiOQ==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "darwin"
-      ]
-    },
-    "node_modules/@rollup/rollup-freebsd-arm64": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-freebsd-arm64/-/rollup-freebsd-arm64-4.68.5.tgz",
-      "integrity": "sha512-crcRf4EJ792/UuuPf8QduPogDOS9t6E7Mlkvgk8KSBQ/r+ZYyL4VKLEg4GmNmz4AUjq/Mr+4fHJ/RqtCFXq47w==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "freebsd"
-      ]
-    },
-    "node_modules/@rollup/rollup-freebsd-x64": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-freebsd-x64/-/rollup-freebsd-x64-4.68.5.tgz",
-      "integrity": "sha512-6SrbCoHnaFiipnX4TsDnQ74Zd8puOFQma6WdXDvnh0/Oy5Ash2RbNbeOdfbQNQOyNZe65eAg/G/U+EOoaR284w==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "freebsd"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-arm-gnueabihf": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm-gnueabihf/-/rollup-linux-arm-gnueabihf-4.68.5.tgz",
-      "integrity": "sha512-Du8EftwTEY5i9H/VmLrvHrv8W4WpnLSvlT4/th5zQR10baXOQM/8Vn+q4MkNZrWwwulUuhuAUItevugalTNCLA==",
-      "cpu": [
-        "arm"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-arm-musleabihf": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm-musleabihf/-/rollup-linux-arm-musleabihf-4.68.5.tgz",
-      "integrity": "sha512-eT4t5h+qexha98N75YpiKMY1XDfimwkVL4TCHgQXr3JRFEqRacd38ldXB7dAAi5G62Mkuxlvw7VBHe5UXY2UHw==",
-      "cpu": [
-        "arm"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-arm64-gnu": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-gnu/-/rollup-linux-arm64-gnu-4.68.5.tgz",
-      "integrity": "sha512-jUsTbXqgd+cJlwgKePc56J8Yie+JZRWl7xiViSR2eQuloZ26PzWCS7ZJrCEZRmY7vrqhnvnbj6fP1ikinE0dfQ==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-arm64-musl": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-musl/-/rollup-linux-arm64-musl-4.68.5.tgz",
-      "integrity": "sha512-HHjSkN3VAI8ZD45xEO4WcV5+yUB04vpR0r5g0ayLX8YfafV61hAIWoh8Qa22HujnxEtOXYDstF4qKbWGicI2RA==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-loong64-gnu": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-loong64-gnu/-/rollup-linux-loong64-gnu-4.68.5.tgz",
-      "integrity": "sha512-Y//CvF+v/RiwP6ZscB23xFU+x8BtSbRpwEnVb6140X1TBqSjrZwQwdH/hRCG2FKBaUF2sWsOVjdeZ5UmsF5Cqg==",
-      "cpu": [
-        "loong64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-loong64-musl": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-loong64-musl/-/rollup-linux-loong64-musl-4.68.5.tgz",
-      "integrity": "sha512-O3fyuDSEV+sXQNTfVfZFPCdc5QymYVxS4PT7YXxsouO/LZhmYy8y6xNZJx9tBQCiR96c2sBfRNLRztkhnvahcg==",
-      "cpu": [
-        "loong64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-ppc64-gnu": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-ppc64-gnu/-/rollup-linux-ppc64-gnu-4.68.5.tgz",
-      "integrity": "sha512-xIzFIoRROEVGJZBc/ljGteOcF/sA6Hjuz+x3zHNdcFc24xlVenPm3RPTOJfNvNVF0MZTyfGq1YYIhG4Tj/nYiA==",
-      "cpu": [
-        "ppc64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-ppc64-musl": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-ppc64-musl/-/rollup-linux-ppc64-musl-4.68.5.tgz",
-      "integrity": "sha512-srRfsMFnBDxlmpXwlStiwUSQ/4jCbR4u4i52pZg+bV+Anni0V5EmDeHGZ4YbmTIvM+XhcvEecFcjHmZWFWzVpA==",
-      "cpu": [
-        "ppc64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-riscv64-gnu": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-riscv64-gnu/-/rollup-linux-riscv64-gnu-4.68.5.tgz",
-      "integrity": "sha512-hkrVfI5WMnWaZg0vaM8DlJCRlIUhaRa3Z2BT99AuFl739uIcOnnvpYr7kVhUiPuCvHvWEPgExtXtgNRpBDuxbw==",
-      "cpu": [
-        "riscv64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-riscv64-musl": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-riscv64-musl/-/rollup-linux-riscv64-musl-4.68.5.tgz",
-      "integrity": "sha512-ZWDUe13obQhNg0qD1pkft3aWBZgDD26TO3ADvuJ2T9SN/T3h632VRVc+GDCjgRzEnd8a8yCOkl9opkkTPxhF0Q==",
-      "cpu": [
-        "riscv64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-s390x-gnu": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-s390x-gnu/-/rollup-linux-s390x-gnu-4.68.5.tgz",
-      "integrity": "sha512-9TsAn9NJQv5NsyGS4yOmJZGlM2ASrzQXC6pc6hrjduk5QwtoapONtooLiDSJlPq6+IAwhS2AdJ9+B8tidcdh5w==",
-      "cpu": [
-        "s390x"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-x64-gnu": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-x64-gnu/-/rollup-linux-x64-gnu-4.68.5.tgz",
-      "integrity": "sha512-JK5S9YhArjVwuetZ9nf6/GdpiXLl7DAVTdRUpF40wVMQNq28hkBrQI1+xy9sqjqtPvW08xagGPfBCBj5wLerZA==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-linux-x64-musl": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-x64-musl/-/rollup-linux-x64-musl-4.68.5.tgz",
-      "integrity": "sha512-pF0UxfDULcfZhdp5azfIvTW5c++AYjYs0Q8iTCzVCVzVH9+9e0Ah0vIZS3MIZbO7GoyPjTuPjAcUgQQvYbM81A==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "linux"
-      ]
-    },
-    "node_modules/@rollup/rollup-openbsd-x64": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-openbsd-x64/-/rollup-openbsd-x64-4.68.5.tgz",
-      "integrity": "sha512-5bkgrD3xTj4pVAaKZ/D+GBWfWaJtorYRdj8i7nHcCsalDaIgiGVmCb/KucTO8P80UXCcPnqMJGcCS4xM94qsbw==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "openbsd"
-      ]
-    },
-    "node_modules/@rollup/rollup-openharmony-arm64": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-openharmony-arm64/-/rollup-openharmony-arm64-4.68.5.tgz",
-      "integrity": "sha512-Fu+Jd8JWALOrVQdXTBfqUgkDXqWYqWAfjrpvSuvqYOVaSfwwi2wc9TORUEbbyd/8dsAmHLi04K9FnIwnjvWoJQ==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "openharmony"
-      ]
-    },
-    "node_modules/@rollup/rollup-win32-arm64-msvc": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.68.5.tgz",
-      "integrity": "sha512-WX+jUzphTWxca8eKMPtNSTW58aW6TxScbKQ3Tc0Nagjwrysy1Bu0Wl7BUt5STCPB+WM0EisGFFAyjfZ952f/JA==",
-      "cpu": [
-        "arm64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "win32"
-      ]
-    },
-    "node_modules/@rollup/rollup-win32-ia32-msvc": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-ia32-msvc/-/rollup-win32-ia32-msvc-4.68.5.tgz",
-      "integrity": "sha512-z7EKzmD+jJQ3/ISVQSBkLptuUhtYcPf9Vamg8Ovf2jnZMN/Zvf5xCxHPh+TWPoUx9knc1al4EIOi6c9XayVXyQ==",
-      "cpu": [
-        "ia32"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "win32"
-      ]
-    },
-    "node_modules/@rollup/rollup-win32-x64-gnu": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-x64-gnu/-/rollup-win32-x64-gnu-4.68.5.tgz",
-      "integrity": "sha512-VnHYErHaF8wRwdvq0A92NHmE1/u0sbuSgyTgGyOrH1vO14GWhu9aXERntg9SPnZoyK/LM+X4YawBE4g1FNkLBA==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "win32"
-      ]
-    },
-    "node_modules/@rollup/rollup-win32-x64-msvc": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-x64-msvc/-/rollup-win32-x64-msvc-4.68.5.tgz",
-      "integrity": "sha512-gVfBrzSqeYl0/QRJegeK9njmGxojS3oiU9cAHNY0wU22AjS44dGzt4WnnuYsTCNO8P40H4Ulykg8cxq2zWWo9Q==",
-      "cpu": [
-        "x64"
-      ],
-      "dev": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "win32"
-      ]
-    },
-    "node_modules/@tanstack/query-core": {
-      "version": "5.59.0",
-      "resolved": "https://registry.npmjs.org/@tanstack/query-core/-/query-core-5.59.0.tgz",
-      "integrity": "sha512-WGD8uIhX6/deH/tkZqPNcRyAhDUqs729bWKoByYHSogcshXfFbppOdTER5+qY7mFvu8KEFJwT0nxr8RfPTVh0Q==",
-      "license": "MIT",
-      "funding": {
-        "type": "github",
-        "url": "https://github.com/sponsors/tannerlinsley"
-      }
-    },
-    "node_modules/@tanstack/react-query": {
-      "version": "5.59.0",
-      "resolved": "https://registry.npmjs.org/@tanstack/react-query/-/react-query-5.59.0.tgz",
-      "integrity": "sha512-YDXp3OORbYR+8HNQx+lf4F73NoiCmCcSvZvgxE29OifmQFk0sBlO26NWLHpcNERo92tVk3w+JQ53/vkcRUY1hA==",
-      "license": "MIT",
-      "dependencies": {
-        "@tanstack/query-core": "5.59.0"
-      },
-      "funding": {
-        "type": "github",
-        "url": "https://github.com/sponsors/tannerlinsley"
-      },
-      "peerDependencies": {
-        "react": "^18 || ^19"
-      }
-    },
-    "node_modules/@types/babel__core": {
-      "version": "7.20.5",
-      "resolved": "https://registry.npmjs.org/@types/babel__core/-/babel__core-7.20.5.tgz",
-      "integrity": "sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/parser": "^7.20.7",
-        "@babel/types": "^7.20.7",
-        "@types/babel__generator": "*",
-        "@types/babel__template": "*",
-        "@types/babel__traverse": "*"
-      }
-    },
-    "node_modules/@types/babel__generator": {
-      "version": "7.27.0",
-      "resolved": "https://registry.npmjs.org/@types/babel__generator/-/babel__generator-7.27.0.tgz",
-      "integrity": "sha512-ufFd2Xi92OAVPYsy+P4n7/U7e68fex0+Ee8gSG9KX7eo084CWiQ4sdxktvdl0bOPupXtVJPY19zk6EwWqUQ8lg==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/types": "^7.0.0"
-      }
-    },
-    "node_modules/@types/babel__template": {
-      "version": "7.4.4",
-      "resolved": "https://registry.npmjs.org/@types/babel__template/-/babel__template-7.4.4.tgz",
-      "integrity": "sha512-h/NUaSyG5EyxBIp8YRxo4RMe2/qQgvyowRwVMzhYhBCONbW8PUsg4lkFMrhgZhUe5z3L3MiLDuvyJ/CaPa2A8A==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/parser": "^7.1.0",
-        "@babel/types": "^7.0.0"
-      }
-    },
-    "node_modules/@types/babel__traverse": {
-      "version": "7.28.0",
-      "resolved": "https://registry.npmjs.org/@types/babel__traverse/-/babel__traverse-7.28.0.tgz",
-      "integrity": "sha512-8PvcXf70gTDZBgt9ptxJ8elBeBjcLOAcOtoO/mPJjtji1+CdGbHgm77om1GrsPxsiE+uXIpNSK64UYaIwQXd4Q==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/types": "^7.28.2"
-      }
-    },
-    "node_modules/@types/d3-array": {
-      "version": "3.2.2",
-      "resolved": "https://registry.npmjs.org/@types/d3-array/-/d3-array-3.2.2.tgz",
-      "integrity": "sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw==",
-      "license": "MIT"
-    },
-    "node_modules/@types/d3-color": {
-      "version": "3.1.3",
-      "resolved": "https://registry.npmjs.org/@types/d3-color/-/d3-color-3.1.3.tgz",
-      "integrity": "sha512-iO90scth9WAbmgv7ogoq57O9YpKmFBbmoEoCHDB2xMBY0+/KVrqAaCDyCE16dUspeOvIxFFRI+0sEtqDqy2b4A==",
-      "license": "MIT"
-    },
-    "node_modules/@types/d3-ease": {
-      "version": "3.0.2",
-      "resolved": "https://registry.npmjs.org/@types/d3-ease/-/d3-ease-3.0.2.tgz",
-      "integrity": "sha512-NcV1JjO5oDzoK26oMzbILE6HW7uVXOHLQvHshBUW4UMdZGfiY6v5BeQwh9a9tCzv+CeefZQHJt5SRgK154RtiA==",
-      "license": "MIT"
-    },
-    "node_modules/@types/d3-interpolate": {
-      "version": "3.0.4",
-      "resolved": "https://registry.npmjs.org/@types/d3-interpolate/-/d3-interpolate-3.0.4.tgz",
-      "integrity": "sha512-mgLPETlrpVV1YRJIglr4Ez47g7Yxjl1lj7YKsiMCb27VJH9W8NVM6Bb9d8kkpG/uAQS5AmbA48q2IAolKKo1MA==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/d3-color": "*"
-      }
-    },
-    "node_modules/@types/d3-path": {
-      "version": "3.1.1",
-      "resolved": "https://registry.npmjs.org/@types/d3-path/-/d3-path-3.1.1.tgz",
-      "integrity": "sha512-VMZBYyQvbGmWyWVea0EHs/BwLgxc+MKi1zLDCONksozI4YJMcTt8ZEuIR4Sb1MMTE8MMW49v0IwI5+b7RmfWlg==",
-      "license": "MIT"
-    },
-    "node_modules/@types/d3-scale": {
-      "version": "4.0.9",
-      "resolved": "https://registry.npmjs.org/@types/d3-scale/-/d3-scale-4.0.9.tgz",
-      "integrity": "sha512-dLmtwB8zkAeO/juAMfnV+sItKjlsw2lKdZVVy6LRr0cBmegxSABiLEpGVmSJJ8O08i4+sGR6qQtb6WtuwJdvVw==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/d3-time": "*"
-      }
-    },
-    "node_modules/@types/d3-shape": {
-      "version": "3.2.0",
-      "resolved": "https://registry.npmjs.org/@types/d3-shape/-/d3-shape-3.2.0.tgz",
-      "integrity": "sha512-kVd74ta9eof3eJOvbNd1vGKS/XERRyQbT26Og63hIsvDO84cjD5gEOhsXf26w3FSoNlPVz84DOFcKv/oou+fMw==",
-      "license": "MIT",
-      "dependencies": {
-        "@types/d3-path": "*"
-      }
-    },
-    "node_modules/@types/d3-time": {
-      "version": "3.0.4",
-      "resolved": "https://registry.npmjs.org/@types/d3-time/-/d3-time-3.0.4.tgz",
-      "integrity": "sha512-yuzZug1nkAAaBlBBikKZTgzCeA+k1uy4ZFwWANOfKw5z5LRhV0gNA7gNkKm7HoK+HRN0wX3EkxGk0fpbWhmB7g==",
-      "license": "MIT"
-    },
-    "node_modules/@types/d3-timer": {
-      "version": "3.0.2",
-      "resolved": "https://registry.npmjs.org/@types/d3-timer/-/d3-timer-3.0.2.tgz",
-      "integrity": "sha512-Ps3T8E8dZDam6fUyNiMkekK3XUsaUEik+idO9/YjPtfj2qruF8tFBXS7XhtE4iIXBLxhmLjP3SXpLhVf21I9Lw==",
-      "license": "MIT"
-    },
-    "node_modules/@types/estree": {
-      "version": "1.0.10",
-      "resolved": "https://registry.npmjs.org/@types/estree/-/estree-1.0.10.tgz",
-      "integrity": "sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==",
-      "dev": true,
-      "license": "MIT"
-    },
-    "node_modules/@types/prop-types": {
-      "version": "15.7.15",
-      "resolved": "https://registry.npmjs.org/@types/prop-types/-/prop-types-15.7.15.tgz",
-      "integrity": "sha512-F6bEyamV9jKGAFBEmlQnesRPGOQqS2+Uwi0Em15xenOxHaf2hv6L8YCVn3rPdPJOiJfPiCnLIRyvwVaqMY3MIw==",
-      "dev": true,
-      "license": "MIT"
-    },
-    "node_modules/@types/react": {
-      "version": "18.3.11",
-      "resolved": "https://registry.npmjs.org/@types/react/-/react-18.3.11.tgz",
-      "integrity": "sha512-r6QZ069rFTjrEYgFdOck1gK7FLVsgJE7tTz0pQBczlBNUhBNk0MQH4UbnFSwjpQLMkLzgqvBBa+qGpLje16eTQ==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@types/prop-types": "*",
-        "csstype": "^3.0.2"
-      }
-    },
-    "node_modules/@types/react-dom": {
-      "version": "18.3.0",
-      "resolved": "https://registry.npmjs.org/@types/react-dom/-/react-dom-18.3.0.tgz",
-      "integrity": "sha512-EhwApuTmMBmXuFOikhQLIBUn6uFg81SwLMOAUgodJF14SOBOCMdU04gDoYi0WOJJHD144TL32z4yDqCW3dnkQg==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@types/react": "*"
-      }
-    },
-    "node_modules/@vitejs/plugin-react": {
-      "version": "4.3.2",
-      "resolved": "https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-4.3.2.tgz",
-      "integrity": "sha512-hieu+o05v4glEBucTcKMK3dlES0OeJlD9YVOAPraVMOInBCwzumaIFiUjr4bHK7NPgnAHgiskUoceKercrN8vg==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@babel/core": "^7.25.2",
-        "@babel/plugin-transform-react-jsx-self": "^7.24.7",
-        "@babel/plugin-transform-react-jsx-source": "^7.24.7",
-        "@types/babel__core": "^7.20.5",
-        "react-refresh": "^0.14.2"
-      },
-      "engines": {
-        "node": "^14.18.0 || >=16.0.0"
-      },
-      "peerDependencies": {
-        "vite": "^4.2.0 || ^5.0.0"
-      }
-    },
-    "node_modules/baseline-browser-mapping": {
-      "version": "2.11.38",
-      "resolved": "https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.11.38.tgz",
-      "integrity": "sha512-rMgy5YW7x28SMfXHLlVZDBqlWzYZ0x2rVR/6FWrNBF0chjigARK1H6nM0hKA1Um3kPOlkQFVtjJs00d2N1ezuw==",
-      "dev": true,
-      "license": "Apache-2.0",
-      "bin": {
-        "baseline-browser-mapping": "dist/cli.cjs"
-      },
-      "engines": {
-        "node": ">=6.0.0"
-      }
-    },
-    "node_modules/browserslist": {
-      "version": "4.29.6",
-      "resolved": "https://registry.npmjs.org/browserslist/-/browserslist-4.29.6.tgz",
-      "integrity": "sha512-CmVVIQ3RVc5HxYEc9X84GvxK/C8C1wH8TlKAiO7uTxF8PDwt7r8t9Qk3J9NkMOVzX5O/HbLv3yzxZg9HPrnI9w==",
-      "dev": true,
-      "funding": [
-        {
-          "type": "opencollective",
-          "url": "https://opencollective.com/browserslist"
-        },
-        {
-          "type": "tidelift",
-          "url": "https://tidelift.com/funding/github/npm/browserslist"
-        },
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/ai"
-        }
-      ],
-      "license": "MIT",
-      "dependencies": {
-        "baseline-browser-mapping": "^2.11.37",
-        "caniuse-lite": "^1.0.30001826",
-        "electron-to-chromium": "^1.5.486",
-        "node-releases": "^2.0.64",
-        "update-browserslist-db": "^1.4.0"
-      },
-      "bin": {
-        "browserslist": "cli.js"
-      },
-      "engines": {
-        "node": "^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7"
-      }
-    },
-    "node_modules/caniuse-lite": {
-      "version": "1.0.30001826",
-      "resolved": "https://registry.npmjs.org/caniuse-lite/-/caniuse-lite-1.0.30001826.tgz",
-      "integrity": "sha512-wTB+9tIbLro/BCXwLuNV1meHE4L9dS6dArMDwgYfNBPMYScqClHyGunhkCSDtHhe/69Xl0sHlKgBVZ+fNsYtWA==",
-      "dev": true,
-      "funding": [
-        {
-          "type": "opencollective",
-          "url": "https://opencollective.com/browserslist"
-        },
-        {
-          "type": "tidelift",
-          "url": "https://tidelift.com/funding/github/npm/caniuse-lite"
-        },
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/ai"
-        }
-      ],
-      "license": "CC-BY-4.0"
-    },
-    "node_modules/clsx": {
-      "version": "2.1.1",
-      "resolved": "https://registry.npmjs.org/clsx/-/clsx-2.1.1.tgz",
-      "integrity": "sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=6"
-      }
-    },
-    "node_modules/csstype": {
-      "version": "3.2.4",
-      "resolved": "https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz",
-      "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==",
-      "license": "MIT"
-    },
-    "node_modules/d3-array": {
-      "version": "3.2.5",
-      "resolved": "https://registry.npmjs.org/d3-array/-/d3-array-3.2.5.tgz",
-      "integrity": "sha512-Th8qGXoBalmWsstpkuhmBuTsBQIFqYOJtjlBvNVvBfJ8E3uYusBUwUR8HU20U0qKKQkgCvKyR1YjiozWadk5QA==",
-      "license": "ISC",
-      "dependencies": {
-        "internmap": "1 - 2"
-      },
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-color": {
-      "version": "3.1.1",
-      "resolved": "https://registry.npmjs.org/d3-color/-/d3-color-3.1.1.tgz",
-      "integrity": "sha512-lfab8x0Bj0UO7SNsY8dZSbNIA6ipbkE3X0NG9nqjCu6CfCHZseuDnOSJY7hidKrjpP++i1M2qT+FlAdPKYRilA==",
-      "license": "ISC",
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-ease": {
-      "version": "3.0.2",
-      "resolved": "https://registry.npmjs.org/d3-ease/-/d3-ease-3.0.2.tgz",
-      "integrity": "sha512-B5znKqRmKROAN4oHWQ50W/qisVjA9GXh2WMsVKdFVp4DxWmcrOsweqgUOUVsv5th96kwaZlokU6SlV4J3gak1w==",
-      "license": "BSD-3-Clause",
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-format": {
-      "version": "3.1.3",
-      "resolved": "https://registry.npmjs.org/d3-format/-/d3-format-3.1.3.tgz",
-      "integrity": "sha512-+F+/49swqmGuQJmSKnVMIDH/QkEFV5li9QRj0xm/KhyAUBv099O5PrvpQFxBp24PYph17Mnvt9mjKQV0ii0nMA==",
-      "license": "ISC",
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-interpolate": {
-      "version": "3.0.2",
-      "resolved": "https://registry.npmjs.org/d3-interpolate/-/d3-interpolate-3.0.2.tgz",
-      "integrity": "sha512-IRzGU62DtxhvsnSTWMQIdnoZ6gA+BCWwBon1EJI6SjoN595799b6z/QRBzXfFhE8iupUPp3042yBNo0STPqnzQ==",
-      "license": "ISC",
-      "dependencies": {
-        "d3-color": "1 - 3"
-      },
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-path": {
-      "version": "3.1.1",
-      "resolved": "https://registry.npmjs.org/d3-path/-/d3-path-3.1.1.tgz",
-      "integrity": "sha512-jsbgV8zIT38ReB9O7X7gcLndTQRONSqNNd+oGIaTBdUug4r5jFmp0N6RY9R5GWbdUDucn0qoTGyfjapT4tDhcg==",
-      "license": "ISC",
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-scale": {
-      "version": "4.0.3",
-      "resolved": "https://registry.npmjs.org/d3-scale/-/d3-scale-4.0.3.tgz",
-      "integrity": "sha512-66cWobCNzcMvlfoaDHCxuIv9TBUWG1BLOWdv9kHHFuCr1JdqAWPvTmsaEYDD5NRMyWZ5+7u0GqiCDfMXMqh3hg==",
-      "license": "ISC",
-      "dependencies": {
-        "d3-array": "2.10.0 - 3",
-        "d3-format": "1 - 3",
-        "d3-interpolate": "1.2.0 - 3",
-        "d3-time": "2.1.1 - 3",
-        "d3-time-format": "2 - 4"
-      },
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-shape": {
-      "version": "3.2.1",
-      "resolved": "https://registry.npmjs.org/d3-shape/-/d3-shape-3.2.1.tgz",
-      "integrity": "sha512-dm2o+lbKdzg9tY7GEag/dB9hcbodLfwkE/DkvqbELJXaMz0yKzWWhZqhbI7CKubukA7HnRyz0avdtvi7EPxPvw==",
-      "license": "ISC",
-      "dependencies": {
-        "d3-path": "^3.1.1"
-      },
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-time": {
-      "version": "3.1.1",
-      "resolved": "https://registry.npmjs.org/d3-time/-/d3-time-3.1.1.tgz",
-      "integrity": "sha512-Ze7rjrhMzdeulh0/hjcfFj7XLAHOfowtEMfsoG6DU866HPynQNW7Wfen6hzXcqKTv8XzxvF6Hzr5XD6bMHr2ug==",
-      "license": "ISC",
-      "dependencies": {
-        "d3-array": "2 - 3"
-      },
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-time-format": {
-      "version": "4.1.1",
-      "resolved": "https://registry.npmjs.org/d3-time-format/-/d3-time-format-4.1.1.tgz",
-      "integrity": "sha512-22XaqjyCjpqgda20erhsOjGmC3vvYwTNYniKAd45W5UWLDF43moeOuV9qYpRqobIlsnK0UhnKZjUUJm3VgORUA==",
-      "license": "ISC",
-      "dependencies": {
-        "d3-time": "1 - 3"
-      },
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/d3-timer": {
-      "version": "3.0.2",
-      "resolved": "https://registry.npmjs.org/d3-timer/-/d3-timer-3.0.2.tgz",
-      "integrity": "sha512-1Il1aliroVSErrv5aulRBxAY+7+DnaoLIWGd1C6SsBTWDeobWiP/V69vwb8vT6abR1kKwaNe1196pmaQ1fK90A==",
-      "license": "ISC",
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/debug": {
-      "version": "4.4.3",
-      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
-      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "ms": "^2.1.3"
-      },
-      "engines": {
-        "node": ">=6.0"
-      },
-      "peerDependenciesMeta": {
-        "supports-color": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/decimal.js-light": {
-      "version": "2.5.1",
-      "resolved": "https://registry.npmjs.org/decimal.js-light/-/decimal.js-light-2.5.1.tgz",
-      "integrity": "sha512-qIMFpTMZmny+MMIitAB6D7iVPEorVw6YQRWkvarTkT4tBeSLLiHzcwj6q0MmYSFCiVpiqPJTJEYIrpcPzVEIvg==",
-      "license": "MIT"
-    },
-    "node_modules/dom-helpers": {
-      "version": "5.2.1",
-      "resolved": "https://registry.npmjs.org/dom-helpers/-/dom-helpers-5.2.1.tgz",
-      "integrity": "sha512-nRCa7CK3VTrM2NmGkIy4cbK7IZlgBE/PYMn55rrXefr5xXDP0LdtfPnblFDoVdcAfslJ7or6iqAUnx0CCGIWQA==",
-      "license": "MIT",
-      "dependencies": {
-        "@babel/runtime": "^7.8.7",
-        "csstype": "^3.0.2"
-      }
-    },
-    "node_modules/electron-to-chromium": {
-      "version": "1.5.487",
-      "resolved": "https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.487.tgz",
-      "integrity": "sha512-qWotOhQYeYEj+DK4+Y+cfPj44qiC6ETIiWtJLfmDJydED2BJJ7loPA4SfBbbrMI6X/X3tryJgxnY9nxsO545Zw==",
-      "dev": true,
-      "license": "ISC"
-    },
-    "node_modules/esbuild": {
-      "version": "0.21.5",
-      "resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.21.5.tgz",
-      "integrity": "sha512-mg3OPMV4hXywwpoDxu3Qda5xCKQi+vCTZq8S9J/EpkhB2HzKXq4SNFZE3+NK93JYxc8VMSep+lOUSC/RVKaBqw==",
-      "dev": true,
-      "hasInstallScript": true,
-      "license": "MIT",
-      "bin": {
-        "esbuild": "bin/esbuild"
-      },
-      "engines": {
-        "node": ">=12"
-      },
-      "optionalDependencies": {
-        "@esbuild/aix-ppc64": "0.21.5",
-        "@esbuild/android-arm": "0.21.5",
-        "@esbuild/android-arm64": "0.21.5",
-        "@esbuild/android-x64": "0.21.5",
-        "@esbuild/darwin-arm64": "0.21.5",
-        "@esbuild/darwin-x64": "0.21.5",
-        "@esbuild/freebsd-arm64": "0.21.5",
-        "@esbuild/freebsd-x64": "0.21.5",
-        "@esbuild/linux-arm": "0.21.5",
-        "@esbuild/linux-arm64": "0.21.5",
-        "@esbuild/linux-ia32": "0.21.5",
-        "@esbuild/linux-loong64": "0.21.5",
-        "@esbuild/linux-mips64el": "0.21.5",
-        "@esbuild/linux-ppc64": "0.21.5",
-        "@esbuild/linux-riscv64": "0.21.5",
-        "@esbuild/linux-s390x": "0.21.5",
-        "@esbuild/linux-x64": "0.21.5",
-        "@esbuild/netbsd-x64": "0.21.5",
-        "@esbuild/openbsd-x64": "0.21.5",
-        "@esbuild/sunos-x64": "0.21.5",
-        "@esbuild/win32-arm64": "0.21.5",
-        "@esbuild/win32-ia32": "0.21.5",
-        "@esbuild/win32-x64": "0.21.5"
-      }
-    },
-    "node_modules/escalade": {
-      "version": "3.2.0",
-      "resolved": "https://registry.npmjs.org/escalade/-/escalade-3.2.0.tgz",
-      "integrity": "sha512-WUj2qlxaQtO4g6Pq5c29GTcWGDyd8itL8zTlipgECz3JesAiiOKotd8JU6otB3PACgG6xkJUyVhboMS+bje/jA==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6"
-      }
-    },
-    "node_modules/eventemitter3": {
-      "version": "4.0.7",
-      "resolved": "https://registry.npmjs.org/eventemitter3/-/eventemitter3-4.0.7.tgz",
-      "integrity": "sha512-8guHBZCwKnFhYdHr2ysuRWErTwhoN2X8XELRlrRwpmfeY2jjuUN4taQMsULKUVo1K4DvZl+0pgfyoysHxvmvEw==",
-      "license": "MIT"
-    },
-    "node_modules/fast-equals": {
-      "version": "5.4.5",
-      "resolved": "https://registry.npmjs.org/fast-equals/-/fast-equals-5.4.5.tgz",
-      "integrity": "sha512-yKEpcFuRPu/pTQL2VB8YKE2yFldrLlIsoWtJeBnAdqEhvu21OgkFT0C8njf/xYc2LSZGEr3K9JGjthHJxnVLvQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.0.0"
-      }
-    },
-    "node_modules/fsevents": {
-      "version": "2.3.3",
-      "resolved": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz",
-      "integrity": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==",
-      "dev": true,
-      "hasInstallScript": true,
-      "license": "MIT",
-      "optional": true,
-      "os": [
-        "darwin"
-      ],
-      "engines": {
-        "node": "^8.16.0 || ^10.6.0 || >=11.0.0"
-      }
-    },
-    "node_modules/gensync": {
-      "version": "1.0.0-beta.2",
-      "resolved": "https://registry.npmjs.org/gensync/-/gensync-1.0.0-beta.2.tgz",
-      "integrity": "sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=6.9.0"
-      }
-    },
-    "node_modules/internmap": {
-      "version": "2.0.3",
-      "resolved": "https://registry.npmjs.org/internmap/-/internmap-2.0.3.tgz",
-      "integrity": "sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==",
-      "license": "ISC",
-      "engines": {
-        "node": ">=12"
-      }
-    },
-    "node_modules/js-tokens": {
-      "version": "4.0.0",
-      "resolved": "https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz",
-      "integrity": "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==",
-      "license": "MIT"
-    },
-    "node_modules/jsesc": {
-      "version": "3.1.0",
-      "resolved": "https://registry.npmjs.org/jsesc/-/jsesc-3.1.0.tgz",
-      "integrity": "sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==",
-      "dev": true,
-      "license": "MIT",
-      "bin": {
-        "jsesc": "bin/jsesc"
-      },
-      "engines": {
-        "node": ">=6"
-      }
-    },
-    "node_modules/json5": {
-      "version": "2.2.3",
-      "resolved": "https://registry.npmjs.org/json5/-/json5-2.2.3.tgz",
-      "integrity": "sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==",
-      "dev": true,
-      "license": "MIT",
-      "bin": {
-        "json5": "lib/cli.js"
-      },
-      "engines": {
-        "node": ">=6"
-      }
-    },
-    "node_modules/lodash": {
-      "version": "4.18.1",
-      "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz",
-      "integrity": "sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q==",
-      "license": "MIT"
-    },
-    "node_modules/loose-envify": {
-      "version": "1.4.0",
-      "resolved": "https://registry.npmjs.org/loose-envify/-/loose-envify-1.4.0.tgz",
-      "integrity": "sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==",
-      "license": "MIT",
-      "dependencies": {
-        "js-tokens": "^3.0.0 || ^4.0.0"
-      },
-      "bin": {
-        "loose-envify": "cli.js"
-      }
-    },
-    "node_modules/lru-cache": {
-      "version": "5.1.1",
-      "resolved": "https://registry.npmjs.org/lru-cache/-/lru-cache-5.1.1.tgz",
-      "integrity": "sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==",
-      "dev": true,
-      "license": "ISC",
-      "dependencies": {
-        "yallist": "^3.0.2"
-      }
-    },
-    "node_modules/ms": {
-      "version": "2.1.3",
-      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
-      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
-      "dev": true,
-      "license": "MIT"
-    },
-    "node_modules/nanoid": {
-      "version": "3.3.20",
-      "resolved": "https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz",
-      "integrity": "sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ==",
-      "dev": true,
-      "funding": [
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/ai"
-        }
-      ],
-      "license": "MIT",
-      "bin": {
-        "nanoid": "bin/nanoid.cjs"
-      },
-      "engines": {
-        "node": "^10 || ^12 || ^13.7 || ^14 || >=15.0.1"
-      }
-    },
-    "node_modules/node-releases": {
-      "version": "2.0.64",
-      "resolved": "https://registry.npmjs.org/node-releases/-/node-releases-2.0.64.tgz",
-      "integrity": "sha512-zAPCKqMcnqs2nGy6nlkm7JduFseiBJy3EXHGLh+8pFR+TxGCBxxiEN21+UROU5CKwX/f4TlUcYjiM+vs/tsyxw==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=18"
-      }
-    },
-    "node_modules/object-assign": {
-      "version": "4.1.1",
-      "resolved": "https://registry.npmjs.org/object-assign/-/object-assign-4.1.1.tgz",
-      "integrity": "sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=0.10.0"
-      }
-    },
-    "node_modules/picocolors": {
-      "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
-      "integrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
-      "dev": true,
-      "license": "ISC"
-    },
-    "node_modules/postcss": {
-      "version": "8.5.33",
-      "resolved": "https://registry.npmjs.org/postcss/-/postcss-8.5.33.tgz",
-      "integrity": "sha512-RVHEU9/Pp1Fnjr/MpAJsZoADukCKhfIi15OunEYiGktIkYLkPVvC1sioWolGDS7XByMTx9m/IGbro0Js13zhnQ==",
-      "dev": true,
-      "funding": [
-        {
-          "type": "opencollective",
-          "url": "https://opencollective.com/postcss/"
-        },
-        {
-          "type": "tidelift",
-          "url": "https://tidelift.com/funding/github/npm/postcss"
-        },
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/ai"
-        }
-      ],
-      "license": "MIT",
-      "dependencies": {
-        "nanoid": "^3.3.20",
-        "picocolors": "^1.1.1",
-        "source-map-js": "^1.2.2"
-      },
-      "engines": {
-        "node": "^10 || ^12 || >=14"
-      }
-    },
-    "node_modules/prop-types": {
-      "version": "15.8.1",
-      "resolved": "https://registry.npmjs.org/prop-types/-/prop-types-15.8.1.tgz",
-      "integrity": "sha512-oj87CgZICdulUohogVAR7AjlC0327U4el4L6eAvOqCeudMDVU0NThNaV+b9Df4dXgSP1gXMTnPdhfe/2qDH5cg==",
-      "license": "MIT",
-      "dependencies": {
-        "loose-envify": "^1.4.0",
-        "object-assign": "^4.1.1",
-        "react-is": "^16.13.1"
-      }
-    },
-    "node_modules/prop-types/node_modules/react-is": {
-      "version": "16.13.1",
-      "resolved": "https://registry.npmjs.org/react-is/-/react-is-16.13.1.tgz",
-      "integrity": "sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ==",
-      "license": "MIT"
-    },
-    "node_modules/react": {
-      "version": "18.3.1",
-      "resolved": "https://registry.npmjs.org/react/-/react-18.3.1.tgz",
-      "integrity": "sha512-wS+hAgJShR0KhEvPJArfuPVN1+Hz1t0Y6n5jLrGQbkb4urgPE/0Rve+1kMB1v/oWgHgm4WIcV+i7F2pTVj+2iQ==",
-      "license": "MIT",
-      "dependencies": {
-        "loose-envify": "^1.1.0"
-      },
-      "engines": {
-        "node": ">=0.10.0"
-      }
-    },
-    "node_modules/react-dom": {
-      "version": "18.3.1",
-      "resolved": "https://registry.npmjs.org/react-dom/-/react-dom-18.3.1.tgz",
-      "integrity": "sha512-5m4nQKp+rZRb09LNH59GM4BxTh9251/ylbKIbpe7TpGxfJ+9kv6BLkLBXIjjspbgbnIBNqlI23tRnTWT0snUIw==",
-      "license": "MIT",
-      "dependencies": {
-        "loose-envify": "^1.1.0",
-        "scheduler": "^0.23.2"
-      },
-      "peerDependencies": {
-        "react": "^18.3.1"
-      }
-    },
-    "node_modules/react-is": {
-      "version": "18.3.1",
-      "resolved": "https://registry.npmjs.org/react-is/-/react-is-18.3.1.tgz",
-      "integrity": "sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==",
-      "license": "MIT"
-    },
-    "node_modules/react-refresh": {
-      "version": "0.14.2",
-      "resolved": "https://registry.npmjs.org/react-refresh/-/react-refresh-0.14.2.tgz",
-      "integrity": "sha512-jCvmsr+1IUSMUyzOkRcvnVbX3ZYC6g9TDrDbFuFmRDq7PD4yaGbLKNQL6k2jnArV8hjYxh7hVhAZB6s9HDGpZA==",
-      "dev": true,
-      "license": "MIT",
-      "engines": {
-        "node": ">=0.10.0"
-      }
-    },
-    "node_modules/react-router": {
-      "version": "6.26.2",
-      "resolved": "https://registry.npmjs.org/react-router/-/react-router-6.26.2.tgz",
-      "integrity": "sha512-tvN1iuT03kHgOFnLPfLJ8V95eijteveqdOSk+srqfePtQvqCExB8eHOYnlilbOcyJyKnYkr1vJvf7YqotAJu1A==",
-      "license": "MIT",
-      "dependencies": {
-        "@remix-run/router": "1.19.2"
-      },
-      "engines": {
-        "node": ">=14.0.0"
-      },
-      "peerDependencies": {
-        "react": ">=16.8"
-      }
-    },
-    "node_modules/react-router-dom": {
-      "version": "6.26.2",
-      "resolved": "https://registry.npmjs.org/react-router-dom/-/react-router-dom-6.26.2.tgz",
-      "integrity": "sha512-z7YkaEW0Dy35T3/QKPYB1LjMK2R1fxnHO8kWpUMTBdfVzZrWOiY9a7CtN8HqdWtDUWd5FY6Dl8HFsqVwH4uOtQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@remix-run/router": "1.19.2",
-        "react-router": "6.26.2"
-      },
-      "engines": {
-        "node": ">=14.0.0"
-      },
-      "peerDependencies": {
-        "react": ">=16.8",
-        "react-dom": ">=16.8"
-      }
-    },
-    "node_modules/react-smooth": {
-      "version": "4.0.4",
-      "resolved": "https://registry.npmjs.org/react-smooth/-/react-smooth-4.0.4.tgz",
-      "integrity": "sha512-gnGKTpYwqL0Iii09gHobNolvX4Kiq4PKx6eWBCYYix+8cdw+cGo3do906l1NBPKkSWx1DghC1dlWG9L2uGd61Q==",
-      "license": "MIT",
-      "dependencies": {
-        "fast-equals": "^5.0.1",
-        "prop-types": "^15.8.1",
-        "react-transition-group": "^4.4.5"
-      },
-      "peerDependencies": {
-        "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0",
-        "react-dom": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0"
-      }
-    },
-    "node_modules/react-transition-group": {
-      "version": "4.4.5",
-      "resolved": "https://registry.npmjs.org/react-transition-group/-/react-transition-group-4.4.5.tgz",
-      "integrity": "sha512-pZcd1MCJoiKiBR2NRxeCRg13uCXbydPnmB4EOeRrY7480qNWO8IIgQG6zlDkm6uRMsURXPuKq0GWtiM59a5Q6g==",
-      "license": "BSD-3-Clause",
-      "dependencies": {
-        "@babel/runtime": "^7.5.5",
-        "dom-helpers": "^5.0.1",
-        "loose-envify": "^1.4.0",
-        "prop-types": "^15.6.2"
-      },
-      "peerDependencies": {
-        "react": ">=16.6.0",
-        "react-dom": ">=16.6.0"
-      }
-    },
-    "node_modules/recharts": {
-      "version": "2.13.0",
-      "resolved": "https://registry.npmjs.org/recharts/-/recharts-2.13.0.tgz",
-      "integrity": "sha512-sbfxjWQ+oLWSZEWmvbq/DFVdeRLqqA6d0CDjKx2PkxVVdoXo16jvENCE+u/x7HxOO+/fwx//nYRwb8p8X6s/lQ==",
-      "deprecated": "1.x and 2.x branches are no longer active. Bump to Recharts v3 to receive latest features and bugfixes. See https://github.com/recharts/recharts/wiki/3.0-migration-guide",
-      "license": "MIT",
-      "dependencies": {
-        "clsx": "^2.0.0",
-        "eventemitter3": "^4.0.1",
-        "lodash": "^4.17.21",
-        "react-is": "^18.3.1",
-        "react-smooth": "^4.0.0",
-        "recharts-scale": "^0.4.4",
-        "tiny-invariant": "^1.3.1",
-        "victory-vendor": "^36.6.8"
-      },
-      "engines": {
-        "node": ">=14"
-      },
-      "peerDependencies": {
-        "react": "^16.0.0 || ^17.0.0 || ^18.0.0",
-        "react-dom": "^16.0.0 || ^17.0.0 || ^18.0.0"
-      }
-    },
-    "node_modules/recharts-scale": {
-      "version": "0.4.5",
-      "resolved": "https://registry.npmjs.org/recharts-scale/-/recharts-scale-0.4.5.tgz",
-      "integrity": "sha512-kivNFO+0OcUNu7jQquLXAxz1FIwZj8nrj+YkOKc5694NbjCvcT6aSZiIzNzd2Kul4o4rTto8QVR9lMNtxD4G1w==",
-      "license": "MIT",
-      "dependencies": {
-        "decimal.js-light": "^2.4.1"
-      }
-    },
-    "node_modules/rollup": {
-      "version": "4.68.5",
-      "resolved": "https://registry.npmjs.org/rollup/-/rollup-4.68.5.tgz",
-      "integrity": "sha512-m6toRYCueVCY+5aEIriX7Dc36g3EHzn3Wk7xCW5aGgCQtTo4uXLZiZPNhDFMmPfVSvC92y3wEwIP2DCUp/ukXg==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "@types/estree": "^1.0.10"
-      },
-      "bin": {
-        "rollup": "dist/bin/rollup"
-      },
-      "engines": {
-        "node": ">=18.0.0",
-        "npm": ">=8.0.0"
-      },
-      "optionalDependencies": {
-        "@rollup/rollup-android-arm-eabi": "4.68.5",
-        "@rollup/rollup-android-arm64": "4.68.5",
-        "@rollup/rollup-android-x64": "4.68.5",
-        "@rollup/rollup-darwin-arm64": "4.68.5",
-        "@rollup/rollup-darwin-x64": "4.68.5",
-        "@rollup/rollup-freebsd-arm64": "4.68.5",
-        "@rollup/rollup-freebsd-x64": "4.68.5",
-        "@rollup/rollup-linux-arm-gnueabihf": "4.68.5",
-        "@rollup/rollup-linux-arm-musleabihf": "4.68.5",
-        "@rollup/rollup-linux-arm64-gnu": "4.68.5",
-        "@rollup/rollup-linux-arm64-musl": "4.68.5",
-        "@rollup/rollup-linux-loong64-gnu": "4.68.5",
-        "@rollup/rollup-linux-loong64-musl": "4.68.5",
-        "@rollup/rollup-linux-ppc64-gnu": "4.68.5",
-        "@rollup/rollup-linux-ppc64-musl": "4.68.5",
-        "@rollup/rollup-linux-riscv64-gnu": "4.68.5",
-        "@rollup/rollup-linux-riscv64-musl": "4.68.5",
-        "@rollup/rollup-linux-s390x-gnu": "4.68.5",
-        "@rollup/rollup-linux-x64-gnu": "4.68.5",
-        "@rollup/rollup-linux-x64-musl": "4.68.5",
-        "@rollup/rollup-openbsd-x64": "4.68.5",
-        "@rollup/rollup-openharmony-arm64": "4.68.5",
-        "@rollup/rollup-win32-arm64-msvc": "4.68.5",
-        "@rollup/rollup-win32-ia32-msvc": "4.68.5",
-        "@rollup/rollup-win32-x64-gnu": "4.68.5",
-        "@rollup/rollup-win32-x64-msvc": "4.68.5",
-        "fsevents": "~2.3.2"
-      }
-    },
-    "node_modules/scheduler": {
-      "version": "0.23.2",
-      "resolved": "https://registry.npmjs.org/scheduler/-/scheduler-0.23.2.tgz",
-      "integrity": "sha512-UOShsPwz7NrMUqhR6t0hWjFduvOzbtv7toDH1/hIrfRNIDBnnBWd0CwJTGvTpngVlmwGCdP9/Zl/tVrDqcuYzQ==",
-      "license": "MIT",
-      "dependencies": {
-        "loose-envify": "^1.1.0"
-      }
-    },
-    "node_modules/semver": {
-      "version": "6.3.2",
-      "resolved": "https://registry.npmjs.org/semver/-/semver-6.3.2.tgz",
-      "integrity": "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==",
-      "dev": true,
-      "license": "ISC",
-      "bin": {
-        "semver": "bin/semver.js"
-      }
-    },
-    "node_modules/source-map-js": {
-      "version": "1.2.2",
-      "resolved": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.2.tgz",
-      "integrity": "sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==",
-      "dev": true,
-      "license": "BSD-3-Clause",
-      "engines": {
-        "node": ">=0.10.0"
-      }
-    },
-    "node_modules/tiny-invariant": {
-      "version": "1.3.3",
-      "resolved": "https://registry.npmjs.org/tiny-invariant/-/tiny-invariant-1.3.3.tgz",
-      "integrity": "sha512-+FbBPE1o9QAYvviau/qC5SE3caw21q3xkvWKBtja5vgqOWIHHJ3ioaq1VPfn/Szqctz2bU/oYeKd9/z5BL+PVg==",
-      "license": "MIT"
-    },
-    "node_modules/typescript": {
-      "version": "5.6.2",
-      "resolved": "https://registry.npmjs.org/typescript/-/typescript-5.6.2.tgz",
-      "integrity": "sha512-NW8ByodCSNCwZeghjN3o+JX5OFH0Ojg6sadjEKY4huZ52TqbJTJnDo5+Tw98lSy63NZvi4n+ez5m2u5d4PkZyw==",
-      "dev": true,
-      "license": "Apache-2.0",
-      "bin": {
-        "tsc": "bin/tsc",
-        "tsserver": "bin/tsserver"
-      },
-      "engines": {
-        "node": ">=14.17"
-      }
-    },
-    "node_modules/update-browserslist-db": {
-      "version": "1.4.0",
-      "resolved": "https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.0.tgz",
-      "integrity": "sha512-WPJuOnjI9FWDct4fB+ej4Mz8opLaw5CDcZ2t44tFZ0vIQVYWzBhWR3mkixuUj/A7+vY4V9+ApOZ2YYLwdgq46w==",
-      "dev": true,
-      "funding": [
-        {
-          "type": "opencollective",
-          "url": "https://opencollective.com/browserslist"
-        },
-        {
-          "type": "tidelift",
-          "url": "https://tidelift.com/funding/github/npm/browserslist"
-        },
-        {
-          "type": "github",
-          "url": "https://github.com/sponsors/ai"
-        }
-      ],
-      "license": "MIT",
-      "dependencies": {
-        "escalade": "^3.2.0",
-        "picocolors": "^1.1.1"
-      },
-      "bin": {
-        "update-browserslist-db": "cli.js"
-      },
-      "peerDependencies": {
-        "browserslist": ">= 4.21.0"
-      }
-    },
-    "node_modules/victory-vendor": {
-      "version": "36.9.2",
-      "resolved": "https://registry.npmjs.org/victory-vendor/-/victory-vendor-36.9.2.tgz",
-      "integrity": "sha512-PnpQQMuxlwYdocC8fIJqVXvkeViHYzotI+NJrCuav0ZYFoq912ZHBk3mCeuj+5/VpodOjPe1z0Fk2ihgzlXqjQ==",
-      "license": "MIT AND ISC",
-      "dependencies": {
-        "@types/d3-array": "^3.0.3",
-        "@types/d3-ease": "^3.0.0",
-        "@types/d3-interpolate": "^3.0.1",
-        "@types/d3-scale": "^4.0.2",
-        "@types/d3-shape": "^3.1.0",
-        "@types/d3-time": "^3.0.0",
-        "@types/d3-timer": "^3.0.0",
-        "d3-array": "^3.1.6",
-        "d3-ease": "^3.0.1",
-        "d3-interpolate": "^3.0.1",
-        "d3-scale": "^4.0.2",
-        "d3-shape": "^3.1.0",
-        "d3-time": "^3.0.0",
-        "d3-timer": "^3.0.1"
-      }
-    },
-    "node_modules/vite": {
-      "version": "5.4.8",
-      "resolved": "https://registry.npmjs.org/vite/-/vite-5.4.8.tgz",
-      "integrity": "sha512-FqrItQ4DT1NC4zCUqMB4c4AZORMKIa0m8/URVCZ77OZ/QSNeJ54bU1vrFADbDsuwfIPcgknRkmqakQcgnL4GiQ==",
-      "dev": true,
-      "license": "MIT",
-      "dependencies": {
-        "esbuild": "^0.21.3",
-        "postcss": "^8.4.43",
-        "rollup": "^4.20.0"
-      },
-      "bin": {
-        "vite": "bin/vite.js"
-      },
-      "engines": {
-        "node": "^18.0.0 || >=20.0.0"
-      },
-      "funding": {
-        "url": "https://github.com/vitejs/vite?sponsor=1"
-      },
-      "optionalDependencies": {
-        "fsevents": "~2.3.3"
-      },
-      "peerDependencies": {
-        "@types/node": "^18.0.0 || >=20.0.0",
-        "less": "*",
-        "lightningcss": "^1.21.0",
-        "sass": "*",
-        "sass-embedded": "*",
-        "stylus": "*",
-        "sugarss": "*",
-        "terser": "^5.4.0"
-      },
-      "peerDependenciesMeta": {
-        "@types/node": {
-          "optional": true
-        },
-        "less": {
-          "optional": true
-        },
-        "lightningcss": {
-          "optional": true
-        },
-        "sass": {
-          "optional": true
-        },
-        "sass-embedded": {
-          "optional": true
-        },
-        "stylus": {
-          "optional": true
-        },
-        "sugarss": {
-          "optional": true
-        },
-        "terser": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/yallist": {
-      "version": "3.1.1",
-      "resolved": "https://registry.npmjs.org/yallist/-/yallist-3.1.1.tgz",
-      "integrity": "sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==",
-      "dev": true,
-      "license": "ISC"
-    }
-  }
-}
-
-
-
-
-/* ===== DELETED FILES (retired by the redesign; remove them if they are still in the folder) ===== */
-src/styles/theme-aubergine.css   (still present, delete it)
-src/styles/theme-teal.css   (still present, delete it)
-public/favicon-classic.svg   (still present, delete it)
