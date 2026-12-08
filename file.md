@@ -1,295 +1,150 @@
-/* Model Eval frontend, round 7: Submit job → "What happens next" redesigned (paths relative to frontend\frontend).
+/* Model Eval frontend, round 9: Trial Explorer filter card, the original layout refined (paths relative to frontend\frontend).
    Copy each file over the one at the same path. No new files, no files deleted this round.
-   Works in light and dark mode (colours come from the theme tokens); the info tooltip on every step is kept. */
+   Replaces round 8 completely: the round 8 "Find trials" header, joined bar, source pills and .xf-* bar styles are gone.
+   Same form as before round 8 (Model contains · Parameter · Value · Source · Search, one row, same behaviour);
+   only the look is refined. Works in light and dark mode (colours come from the theme tokens). */
 
 /* ===== SUMMARY OF THIS ROUND =====
    UPDATED
-   src/pages/Jobs/SubmitJobPage.tsx   "What happens next" is now a vertical timeline: card header with icon and
-                                      "Seven steps, fully automatic", three stages (Prepare / Search / Confirm and deliver),
-                                      one icon tile per step with number, title, short description and the ⓘ tooltip,
-                                      the Report step highlighted in the brand gradient, and a footer note
-   src/styles/app.css                 old .steps-list rules replaced by the .nx-* timeline styles (spine, stage labels,
-                                      icon tiles, hover lift, footer); all colours via theme variables
+   src/pages/Explorer/ExplorerPage.tsx   original filter form kept as it was; only adds class names (xf-card, xf-lead,
+                                         xf-mono, xf-go) and a search glyph inside the Model field
+   src/styles/app.css                    round 8 .xf-* styles removed; new small .xf-card block (section 6): thin brand-gradient
+                                         top edge, faint wash, quiet uppercase labels that turn green on focus, 42px inputs
+                                         on a soft fill, mono Value field, dashed look when Value is disabled, Search button
+                                         matched to the input height
 */
 
 
-/* ===== FILE: src/pages/Jobs/SubmitJobPage.tsx ===== */
-import { useState, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, CardBody, CardHeader, Col, Grid, Row, Select, Tabs, TextArea, TextField } from "../../ui";
-import {
-  ArticleIcon, CheckCircleIcon, ClockIcon, EditIcon, FlagIcon, GaugeIcon, InsightsIcon, RocketIcon, SearchIcon, UploadIcon,
-  VerifiedIcon,
-} from "../../ui/icons";
-import BatchUpload from "./BatchUpload";
-import { StepInfo, stepInfo } from "../../components/common/JobStepper";
-import { get, post } from "../../api/client";
-import type { Job } from "../../api/jobs";
-import type { Server, SettingsSection } from "../../api/types";
-import { serverLabel } from "../../utils/format";
+/* ===== FILE: src/pages/Explorer/ExplorerPage.tsx ===== */
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Button, Card, CardBody, Col, Grid, Link, Loading, Select, Table, TextField, Tooltip } from "../../ui";
+import { ExploreIcon, SearchIcon } from "../../ui/icons";
+import { get } from "../../api/client";
+import type { ExplorerRow } from "../../api/jobs";
+import { SourceChip, StatusChip } from "../../components/common/Chips";
+import { dateTime, num, phaseLabel, ppCheck } from "../../utils/format";
 
-interface Form {
-  model_name: string; model_path: string; base_accuracy: string; docker_command: string; image: string;
-  thinking: string; max_tokens: string; temperature: string; presence_penalty: string; top_k: string;
-  metric: string; concurrency: string; ttft_p95_ms: string; tpot_p95_ms: string; workload: string;
-  fp8: string; bf16: string; nvfp4: string; draft: string; hf_model_id: string; pin: string; exclude: string;
-  history_mode: string; priority: string;
-}
-
-const EMPTY: Form = {
-  model_name: "", model_path: "", base_accuracy: "", docker_command: "", image: "",
-  thinking: "recipe", max_tokens: "", temperature: "", presence_penalty: "", top_k: "",
-  metric: "tps_per_gpu", concurrency: "64", ttft_p95_ms: "", tpot_p95_ms: "", workload: "random-8k-1k",
-  fp8: "", bf16: "", nvfp4: "", draft: "", hf_model_id: "", pin: "", exclude: "", history_mode: "", priority: "0",
+/** Up to two letters for the model badge: "Llama-3.1-70B" → "LL", "Qwen2.5-32B" → "QW". */
+const initials = (name: string) => {
+  const words = name.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
+  const two = words.length > 1 && /^[A-Za-z]/.test(words[1]) ? words[0][0] + words[1][0] : name.replace(/[^A-Za-z]/g, "").slice(0, 2);
+  return two.toUpperCase() || "?";
 };
 
-type Errors = Partial<Record<keyof Form, string>>;
-const isAbs = (p: string) => p.startsWith("/") && !p.split("/").includes("..");
+const SHOWN = 6;   // tags per row; the full list shows on hover
 
-function validate(f: Form): Errors {
-  const e: Errors = {};
-  if (!f.model_name.trim()) e.model_name = "Enter a job name";
-  if (!f.model_path.trim()) e.model_path = "Enter the model folder on the GPU server";
-  else if (!isAbs(f.model_path.trim())) e.model_path = "Use an absolute path, e.g. /data/models/my-model";
-  const acc = Number(f.base_accuracy);
-  if (!f.base_accuracy.trim()) e.base_accuracy = "Enter the GSM8K base accuracy";
-  else if (Number.isNaN(acc) || acc <= 0 || acc > 100) e.base_accuracy = "A number between 0 and 100";
-  for (const k of ["fp8", "bf16", "nvfp4", "draft"] as const) {
-    if (f[k].trim() && !isAbs(f[k].trim())) e[k] = "Use an absolute path";
-  }
-  for (const k of ["max_tokens", "temperature", "concurrency", "ttft_p95_ms", "tpot_p95_ms"] as const) {
-    if (f[k].trim() && (Number.isNaN(Number(f[k])) || Number(f[k]) < 0)) e[k] = "Enter a positive number";
-  }
-  // same limits as the server checks
-  const pres = Number(f.presence_penalty);
-  if (f.presence_penalty.trim() && (Number.isNaN(pres) || pres < -2 || pres > 2)) e.presence_penalty = "Between -2 and 2";
-  const topK = Number(f.top_k);
-  if (f.top_k.trim() && (!Number.isInteger(topK) || topK === 0 || topK < -1 || topK > 1000)) e.top_k = "-1 (off) or 1 to 1000";
-  return e;
+function settingsText(config: Record<string, unknown>) {
+  return Object.entries(config).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join("\n");
 }
 
-const opt = (v: string) => (v.trim() ? v.trim() : null);
-const optNum = (v: string) => (v.trim() ? Number(v) : null);
-
-type NextStep = { n: number; icon: ReactNode; title: string; desc: string; info: string; final?: boolean };
-
-/** "What happens next" on Submit job: the job's steps in three stages, each with its info tooltip. */
-function nextStages(server: string, stabilityMin: number): { label: string; steps: NextStep[] }[] {
-  return [
-    { label: "Prepare", steps: [
-      { n: 1, icon: <SearchIcon size={16} />, title: "Checks", info: stepInfo(0),
-        desc: `Path, files and image on ${server}; the recipe agent searches GitHub and LMSYS` },
-      { n: 2, icon: <ClockIcon size={16} />, title: "Waiting", desc: "Waits until the server is free",
-        info: "One job runs on a GPU server at a time. This job starts as soon as the server is free; until then it shows as queued." },
-    ] },
-    { label: "Search", steps: [
-      { n: 3, icon: <FlagIcon size={16} />, title: "Baseline", desc: "The safest config sets the reference", info: stepInfo(1) },
-      { n: 4, icon: <CheckCircleIcon size={16} />, title: "Phase A · accuracy", desc: "GSM8K accuracy loop", info: stepInfo(2) },
-      { n: 5, icon: <GaugeIcon size={16} />, title: "Phase B · performance", desc: "Performance search, stops on plateau", info: stepInfo(3) },
-    ] },
-    { label: "Confirm and deliver", steps: [
-      { n: 6, icon: <VerifiedIcon size={16} />, title: "Re-test and stability",
-        desc: `Top 2 re-tested · full GSM8K · ${stabilityMin}-min stability test`,
-        info: `${stepInfo(4)} ${stepInfo(5, stabilityMin)}` },
-      { n: 7, icon: <ArticleIcon size={16} />, title: "Report", final: true,
-        desc: "Validation report and the proposed deployment command", info: stepInfo(6) },
-    ] },
-  ];
-}
-
-export default function SubmitJobPage() {
-  const [f, setF] = useState<Form>(EMPTY);
-  const [errors, setErrors] = useState<Errors>({});
-  const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const mode = params.get("mode") === "yaml" ? "yaml" : "form";
-  const qc = useQueryClient();
-  const { data: servers } = useQuery({ queryKey: ["servers"], queryFn: () => get<Server[]>("/settings/servers") });
-  const { data: perf } = useQuery({ queryKey: ["settings", "performance"], queryFn: () => get<SettingsSection>("/settings/performance") });
-  const stabilityMin = Number(perf?.stability_minutes ?? 30);
-  const target = servers?.find((s) => s.enabled && s.role === "test");
-  const images = (target?.last_check?.images ?? []).filter((i) => i.sglang).map((i) => i.tag);
-
-  const set = (k: keyof Form) => (e: { target: { value: string } }) => {
-    setF((s) => ({ ...s, [k]: e.target.value }));
-    if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
-  };
-  type Extra = { hint?: string; placeholder?: string; inputMode?: "decimal" | "numeric"; multiline?: boolean };
-  const field = (k: keyof Form, label: string, { hint, multiline, ...extra }: Extra = {}) => multiline
-    ? <TextArea label={label} value={f[k]} onChange={set(k)} error={!!errors[k]} helperText={errors[k] ?? hint} rows={3}
-        inputStyle={{ fontFamily: "var(--mono)", fontSize: 13 }} {...extra} />
-    : <TextField label={label} value={f[k]} onChange={set(k)} error={!!errors[k]} helperText={errors[k] ?? hint} {...extra} />;
-  const select = (k: keyof Form, label: string, options: { value: string; label: string }[], hint?: string) => (
-    <Select label={label} value={f[k]} onChange={set(k)} helperText={hint} options={options} />
-  );
-
-  const submit = useMutation({
-    mutationFn: () => post<Job>("/jobs", {
-      model_name: f.model_name.trim(), model_path: f.model_path.trim(), base_accuracy: Number(f.base_accuracy),
-      docker_command: opt(f.docker_command), image: opt(f.image),
-      eval_settings: {
-        thinking: f.thinking, max_tokens: optNum(f.max_tokens), temperature: optNum(f.temperature),
-        presence_penalty: optNum(f.presence_penalty), top_k: optNum(f.top_k),
-      },
-      goal: { metric: f.metric, concurrency: Number(f.concurrency || 64), ttft_p95_ms: optNum(f.ttft_p95_ms),
-        tpot_p95_ms: optNum(f.tpot_p95_ms) },
-      workload: f.workload,
-      extra_paths: { fp8: opt(f.fp8), bf16: opt(f.bf16), nvfp4: opt(f.nvfp4), draft: opt(f.draft) },
-      hf_model_id: opt(f.hf_model_id), pins: { pin: opt(f.pin), exclude: opt(f.exclude) },
-      history_mode: f.history_mode || null, priority: Number(f.priority || 0),
-    }),
-    onSuccess: (job) => { qc.invalidateQueries({ queryKey: ["jobs"] }); navigate(`/jobs/${job.id}`); },
-  });
-
-  const onSubmit = () => {
-    const e = validate(f);
-    setErrors(e);
-    if (Object.keys(e).length === 0) submit.mutate();
-  };
-
-  const section = (n: number, t: string, note?: string) => (
-    <div className="row" style={{ gap: 10, margin: "28px 0 14px", alignItems: "baseline" }}>
-      <span className="overline" style={{ color: "var(--primary)" }}>{String(n).padStart(2, "0")}</span>
-      <span className="subtitle">{t}</span>
-      {note && <span className="text-xs muted">{note}</span>}
+/** A trial's settings as small tags: "tp 4", "kv_cache_dtype fp8_e4m3", "enable_dp_attention" (true). */
+function SettingTags({ config }: { config: Record<string, unknown> }) {
+  const items = Object.entries(config).filter(([, v]) => v !== null && v !== false && v !== undefined);
+  return (
+    <div className="rt-chips">
+      {items.slice(0, SHOWN).map(([k, v]) => (
+        <span key={k} className="rt-chip mono">{v === true ? k : <>{k} <b>{typeof v === "object" ? JSON.stringify(v) : String(v)}</b></>}</span>
+      ))}
+      {items.length > SHOWN && <span className="rt-chip more">+{items.length - SHOWN}</span>}
     </div>
   );
-  const G = 16;
+}
+
+const PARAMS = ["", "tp", "dp", "ep", "speculative_algorithm", "speculative_num_steps", "kv_cache_dtype", "weights",
+  "mem_fraction_static", "cuda_graph_max_bs", "attention_backend", "enable_dp_attention"];
+
+export default function ExplorerPage() {
+  const [form, setForm] = useState({ model: "", param: "", value: "", source: "" });
+  const [query, setQuery] = useState(form);
+  const navigate = useNavigate();
+  const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString();
+  const { data, isLoading, error } = useQuery({ queryKey: ["explorer", qs], queryFn: () => get<ExplorerRow[]>(`/trials/search?${qs}`) });
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
-    <Grid>
-      <Col xs={12} lg={8}>
-        <Card>
-          <CardBody>
-            <Tabs value={mode} onChange={(v) => setParams(v === "yaml" ? { mode: "yaml" } : {}, { replace: true })}
-              items={[
-                { value: "form", label: "Single job", icon: <EditIcon size={16} /> },
-                { value: "yaml", label: "Upload YAML", icon: <UploadIcon size={16} /> },
-              ]} />
-            {mode === "yaml" ? <BatchUpload /> : (<>
-            {section(1, "Model")}
-            <Grid gap={G}>
-              <Col xs={12} sm={6}>{field("model_name", "Job name *")}</Col>
-              <Col xs={12} sm={6}>{field("base_accuracy", "Base accuracy — GSM8K % *", { inputMode: "decimal" })}</Col>
-              <Col xs={12}>{field("model_path", `Model path on ${target ? serverLabel(target) : "the GPU server"} *`, { hint: "Folder with config.json, tokenizer and safetensors weights", placeholder: "/data/models/my-model" })}</Col>
-            </Grid>
-
-            {section(2, "Launch command", "optional")}
-            <Grid gap={G}>
-              <Col xs={12}>{field("docker_command", "Docker command", { multiline: true, placeholder: "docker run … sglang serve …   (empty = SGLang cookbook recipe for this model)", hint: "Used as written (docker options, env, mounts, SGLang settings). Only GPUs, port, container name, restart and metrics are set by the system." })}</Col>
-              <Col xs={12}>
-                {select("image", "SGLang image", [
-                  { value: "", label: f.docker_command.trim() ? "From your Docker command" : `Default — ${target?.default_image ?? "server default"}` },
-                  ...images.filter((i) => i !== target?.default_image).map((i) => ({ value: i, label: i })),
-                ])}
-              </Col>
-            </Grid>
-
-            {section(3, "Evaluation settings", "optional — empty = the model profile's values, else the defaults")}
-            <Grid gap={G}>
-              <Col xs={12} sm={4}>
-                {select("thinking", "Thinking", [{ value: "recipe", label: "Model default" }, { value: "on", label: "On" }, { value: "off", label: "Off" }])}
-              </Col>
-              <Col xs={12} sm={4}>{field("max_tokens", "Max tokens", { placeholder: "from profile" })}</Col>
-              <Col xs={12} sm={4}>{field("temperature", "Temperature", { placeholder: "from profile" })}</Col>
-              <Col xs={12} sm={4}>{field("presence_penalty", "Presence penalty", { placeholder: "from profile", hint: "-2 to 2; discourages repeating. High values can lower GSM8K (it penalises numbers too)", inputMode: "decimal" })}</Col>
-              <Col xs={12} sm={4}>{field("top_k", "Top-k", { placeholder: "from profile", hint: "-1 = off", inputMode: "numeric" })}</Col>
-            </Grid>
-
-            {section(4, "Goal")}
-            <Grid gap={G}>
-              <Col xs={12} sm={4}>
-                {select("metric", "Optimize for", [
-                  { value: "tps_per_gpu", label: "Throughput — tok/s per GPU" }, { value: "ttft", label: "Lowest TTFT" }, { value: "tpot", label: "Lowest TPOT" },
-                ])}
-              </Col>
-              <Col xs={12} sm={4}>
-                {select("concurrency", "Target concurrency", ["1", "16", "64", "256"].map((c) => ({ value: c, label: `c${c}` })))}
-              </Col>
-              <Col xs={12} sm={4}>
-                {select("workload", "Workload", [
-                  { value: "random-8k-1k", label: "8k in / 1k out (cookbook)" }, { value: "chat-1k-1k", label: "Chat 1k / 1k" },
-                  { value: "reasoning-1k-8k", label: "Reasoning 1k / 8k" },
-                ])}
-              </Col>
-              <Col xs={12} sm={6}>{field("ttft_p95_ms", "Limit: TTFT p95 (ms, optional)")}</Col>
-              <Col xs={12} sm={6}>{field("tpot_p95_ms", "Limit: TPOT p95 (ms, optional)")}</Col>
-            </Grid>
-
-            {section(5, "Extra files", "optional")}
-            <Grid gap={G}>
-              <Col xs={12} sm={4}>{field("fp8", "FP8 checkpoint path")}</Col>
-              <Col xs={12} sm={4}>{field("bf16", "BF16 checkpoint path")}</Col>
-              <Col xs={12} sm={4}>{field("nvfp4", "NVFP4 checkpoint path")}</Col>
-              <Col xs={12} sm={6}>{field("draft", "Draft model path (speculative decoding)")}</Col>
-              <Col xs={12} sm={6}>{field("hf_model_id", "Hugging Face model ID", { hint: "To download missing tokenizer files" })}</Col>
-            </Grid>
-
-            {section(6, "Advanced")}
-            <Grid gap={G}>
-              <Col xs={12} sm={6}>{field("pin", "Always use (pin)", { placeholder: "e.g. --tp 8" })}</Col>
-              <Col xs={12} sm={6}>{field("exclude", "Never use (exclude)", { placeholder: "e.g. --kv-cache-dtype nvfp4" })}</Col>
-              <Col xs={12} sm={6}>
-                {select("history_mode", "If this model was tested before", [
-                  { value: "", label: "Automatic" }, { value: "verify", label: "Verify only" },
-                  { value: "reuse", label: "Search again, reuse history" }, { value: "fresh", label: "Fresh search" },
-                ], "Default: verify only when model and setup are unchanged")}
-              </Col>
-              <Col xs={12} sm={6}>
-                {select("priority", "Priority", [0, 1, 2, 3, 5, 10].map((p) => ({ value: String(p), label: p === 0 ? "Normal (0)" : String(p) })),
-                  "Higher runs first among waiting jobs")}
-              </Col>
-            </Grid>
-
-            <div className="divider" style={{ margin: "28px 0 20px" }} />
-            {Object.keys(errors).length > 0 && <Alert tone="error" className="mb-16">Please fix the highlighted fields.</Alert>}
-            {submit.isError && <Alert tone="error" className="mb-16">{(submit.error as Error).message}</Alert>}
-            <Row gap={8} justify="flex-end">
-              <Button onClick={() => navigate("/jobs")}>Cancel</Button>
-              <Button variant="solid" onClick={onSubmit} disabled={submit.isPending}>{submit.isPending ? "Submitting…" : "Submit job"}</Button>
-            </Row>
-            </>)}
-          </CardBody>
-        </Card>
-      </Col>
-      <Col xs={12} lg={4}>
-        <Card style={{ position: "sticky", top: 84 }}>
-          <CardBody>
-            <CardHeader icon={<RocketIcon size={18} />} title="What happens next" sub="Seven steps, fully automatic" />
-            <div className="nx">
-              {nextStages(target ? serverLabel(target) : "the GPU server", stabilityMin).map((stage) => (
-                <div className="nx-stage" key={stage.label}>
-                  <div className="nx-stage-label">{stage.label}</div>
-                  <ol className="nx-list">
-                    {stage.steps.map((s) => (
-                      <li key={s.n} className={s.final ? "nx-step is-final" : "nx-step"}>
-                        <span className="nx-ico" aria-hidden>{s.icon}</span>
-                        <div className="nx-body">
-                          <div className="nx-title">
-                            <span className="nx-num">{String(s.n).padStart(2, "0")}</span>
-                            {s.title}
-                            <StepInfo label={s.title} text={s.info} />
-                          </div>
-                          <div className="nx-desc">{s.desc}</div>
+    <div>
+      <Card className="xf-card mb-16">
+        <CardBody as="form" onSubmit={(e) => { e.preventDefault(); setQuery(form); }}>
+          <Grid gap={14} style={{ alignItems: "end" }}>
+            <Col xs={12} sm={6} md={3} className="xf-lead">
+              <TextField label="Model contains" placeholder="e.g. qwen" value={form.model} onChange={set("model")} />
+              <SearchIcon size={15} className="xf-lead-ico" />
+            </Col>
+            <Col xs={12} sm={6} md={3}>
+              <Select label="Parameter" value={form.param} onChange={set("param")}
+                options={PARAMS.map((p) => ({ value: p, label: p || "Any" }))} />
+            </Col>
+            <Col xs={12} sm={6} md={2} className="xf-mono"><TextField label="Value" value={form.value} onChange={set("value")} disabled={!form.param} /></Col>
+            <Col xs={12} sm={6} md={2}>
+              <Select label="Source" value={form.source} onChange={set("source")}
+                options={["", "cookbook", "agent", "planner", "profile", "user", "reused"].map((s) => ({ value: s, label: s || "Any" }))} />
+            </Col>
+            <Col xs={12} md={2} className="xf-go"><Button type="submit" variant="solid" fullWidth startIcon={<SearchIcon size={16} />}>Search</Button></Col>
+          </Grid>
+        </CardBody>
+      </Card>
+      {isLoading && <Loading />}
+      {error && <Alert tone="error">{(error as Error).message}</Alert>}
+      {data && (
+        <Card className="rt-card">
+          <div className="rt-head">
+            <span className="card-ico"><ExploreIcon size={18} /></span>
+            <div className="grow minw0">
+              <div className="rt-title">Trials</div>
+              <div className="text-xs muted">{data.length} {data.length === 1 ? "trial" : "trials"} match · click a row to open the trial</div>
+            </div>
+          </div>
+          <Table hover className="rt">
+            <thead><tr><th>Model</th><th>Phase</th><th>Key settings</th><th>Source</th><th className="right">tok/s/GPU</th><th className="right">GSM8K vs base</th><th>Status</th><th className="right">Finished</th></tr></thead>
+            <tbody>
+              {data.map((r, i) => {
+                const [date, time] = dateTime(r.finished_at).split(", ");
+                return (
+                  <tr key={r.trial_id} onClick={() => navigate(`/trials/${r.trial_id}`)} style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}>
+                    <td>
+                      <div className="rt-fam">
+                        <span className="rt-mono">{initials(r.model_name)}</span>
+                        <div className="minw0">
+                          <div className="rt-name truncate" title={r.model_name} style={{ maxWidth: 200 }}>{r.model_name}</div>
+                          <div className="rt-sub num">Job #{r.job_id} · trial {r.trial_number}</div>
                         </div>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              ))}
-            </div>
-            <div className="nx-foot">
-              <InsightsIcon size={15} />
-              <span>Follow each step live on the job page.</span>
-            </div>
-            {!target && servers && <Alert tone="warning" className="mt-16">No GPU server with role “test” — add one in Settings.</Alert>}
-          </CardBody>
+                      </div>
+                    </td>
+                    <td><span className="rt-chip">{phaseLabel(r.phase)}</span></td>
+                    <td style={{ maxWidth: 440 }} title={settingsText(r.config)}><SettingTags config={r.config} /></td>
+                    <td style={{ maxWidth: 240 }}><SourceChip source={r.source} /><AgentSource s={r.agent_source} /></td>
+                    <td className="right"><span className="rt-big num">{num(r.tps_per_gpu)}</span></td>
+                    <td className="right nowrap num fw-600">{ppCheck(r.accuracy_delta_pp, r.accuracy_mode)}</td>
+                    <td><StatusChip status={r.status} /></td>
+                    <td className="right"><div className="rt-date">{date}</div>{time && <div className="rt-sub">{time}</div>}</td>
+                  </tr>
+                );
+              })}
+              {data.length === 0 && <tr><td colSpan={8} className="tc muted" style={{ padding: 32 }}>No trials match.</td></tr>}
+            </tbody>
+          </Table>
         </Card>
-      </Col>
-    </Grid>
+      )}
+      <p className="text-sm muted mt-12">
+        Every trial of every job is kept. The Parameter Planner uses the same history to start new jobs from values that worked before.
+      </p>
+    </div>
   );
 }
+
+/** A recipe-agent idea: where it came from (page kind and title, a link to open it), the quote on hover. */
+function AgentSource({ s }: { s: ExplorerRow["agent_source"] }) {
+  if (!s) return null;
+  const text = `${s.kind}${s.title ? `: ${s.title}` : ""}`;
+  const body = s.url
+    ? <Link href={s.url} external onClick={(e) => e.stopPropagation()}>{text} ↗</Link>
+    : text;
+  const line = <div className="text-xs muted truncate mt-4" style={{ maxWidth: 220 }}>{body}</div>;
+  return s.quote ? <Tooltip title={`“${s.quote}”`} block>{line}</Tooltip> : line;
+}
+
 
 /* ===== FILE: src/styles/app.css ===== */
 /* ==========================================================================
@@ -1169,6 +1024,31 @@ svg.icon { flex: none; display: inline-block; vertical-align: middle; }
   border: 1px solid var(--border); background: var(--surface-2); transition: border-color 0.15s, transform 0.15s var(--ease), box-shadow 0.2s;
 }
 .quick-link:hover { border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
+
+/* Trial Explorer filter card: the same one-row form (Model · Parameter · Value · Source · Search), refined.
+   A thin brand-gradient edge on top, a faint wash, quiet uppercase labels, a search glyph in the Model field, a mono
+   Value field and a Search button that lines up with the inputs. Colours via theme tokens, so light and dark both work. */
+.xf-card { position: relative; overflow: hidden;
+  background: radial-gradient(520px 140px at 100% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%),
+              radial-gradient(420px 120px at 0% 100%, color-mix(in srgb, var(--primary) 5%, transparent), transparent 70%), var(--surface); }
+.xf-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--primary-grad); opacity: 0.85; }
+.xf-card > .card-body { padding: 20px 22px 20px; }
+.xf-card .field { gap: 6px; }
+.xf-card .field-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--text-3);
+  transition: color 0.15s; }
+.xf-card .field:focus-within .field-label { color: var(--primary-ink); }
+.xf-card .input { height: 42px; border-radius: 11px; background-color: var(--surface-2); }
+.xf-card .input:hover { background-color: var(--surface); }
+.xf-card .input:focus { background-color: var(--surface); }
+.xf-card .input:disabled { background-color: var(--surface-3); border-style: dashed; }
+.xf-lead { position: relative; }
+.xf-lead .input { padding-left: 38px; }
+.xf-lead-ico { position: absolute; left: 14px; bottom: 13.5px; color: var(--text-3); pointer-events: none; transition: color 0.15s; }
+.xf-lead:focus-within .xf-lead-ico { color: var(--primary); }
+.xf-mono .input { font-family: var(--mono); font-size: 13px; }
+.xf-go .btn { --h: 42px; height: 42px; border-radius: 11px; font-size: 14px; }
+[data-theme="dark"] .xf-card .input { background-color: var(--bg); }
+[data-theme="dark"] .xf-card .input:focus { background-color: var(--surface-2); }
 
 /* 7. Logo (Model Eval) ------------------------------------------------------ */
 .logo { display: inline-flex; align-items: center; gap: 0.6em; line-height: 1; }
