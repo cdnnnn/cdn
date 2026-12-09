@@ -604,7 +604,9 @@ export default function NewEvaluation() {
   // to Step 2 retries it automatically, instead of silently reusing a
   // failed attempt forever (the Refresh button already bypasses this).
   useEffect(() => {
-    if (step !== 2 || providersFetchedRef.current) return;
+    // Harness: the Metrics step's judge picker needs providers too, and
+    // with SEMCo-Work only the Providers step is skipped altogether.
+    if ((step !== 2 && !(step === 5 && isHarness)) || providersFetchedRef.current) return;
     providersFetchedRef.current = true;
     (async () => {
       setProvidersLoading(true);
@@ -614,13 +616,15 @@ export default function NewEvaluation() {
         providersFetchedRef.current = false;
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, dispatch]);
 
   // GET /models — fetched once, the first time Step 3 is reached (by then
   // providers are already selected, since Step 2 requires it to advance).
   // Same retry-on-failure behavior as providers above.
   useEffect(() => {
-    if (step !== 3 || modelsFetchedRef.current) return;
+    // Harness: also on the Metrics step, for the judge picker.
+    if ((step !== 3 && !(step === 5 && isHarness)) || modelsFetchedRef.current) return;
     modelsFetchedRef.current = true;
     (async () => {
       modelsBusyRef.current = true;
@@ -634,6 +638,7 @@ export default function NewEvaluation() {
         setModelsFetchedThisVisit(true);
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, dispatch]);
 
   // ---- (1) dataset "type" query param, split for Agent by framework -------
@@ -1514,13 +1519,36 @@ export default function NewEvaluation() {
   // Only LLM-category models can act as a judge — Embedding and Reranker
   // models (which RAG's Models step lists alongside LLMs) can't grade
   // anything, so they're excluded here for every eval type.
+  //
+  // Harness: the judge no longer depends on the Providers step. The "Who
+  // judges" panel on the Metrics step has its own provider dropdown
+  // (judgeProviderId), and only that provider's LLMs are health-checked,
+  // when the Metrics step opens.
+  const [judgeProviderId, setJudgeProviderId] = useState<string | null>(null);
+  const judgeProviderLlms = useMemo(
+    () =>
+      isHarness && judgeProviderId
+        ? models.filter((m) => m?.provider_id === judgeProviderId && (m?.category ?? '').toLowerCase() === 'llm')
+        : [],
+    [isHarness, judgeProviderId, models]
+  );
   const judgeCandidateModels = useMemo(
     () =>
-      availableModels.filter(
-        (m) => (m?.category ?? '').toLowerCase() === 'llm' && isModelSelectable(m?.id)
-      ),
-    [availableModels, healthById]
+      isHarness
+        ? judgeProviderLlms.filter((m) => isModelSelectable(m?.id))
+        : availableModels.filter((m) => (m?.category ?? '').toLowerCase() === 'llm' && isModelSelectable(m?.id)),
+    [isHarness, judgeProviderLlms, availableModels, healthById]
   );
+  const judgeHealth = useMemo(() => {
+    let done = 0;
+    let failed = 0;
+    judgeProviderLlms.forEach((m) => {
+      const st = healthById?.[m.id];
+      if (st === 'success' || st === 'failed') done += 1;
+      if (st === 'failed') failed += 1;
+    });
+    return { total: judgeProviderLlms.length, done, failed };
+  }, [judgeProviderLlms, healthById]);
 
   const filteredJudgeModels = useMemo(
     () => judgeCandidateModels.filter((m) => (m?.name ?? '').toLowerCase().includes(judgeSearch.trim().toLowerCase())),
@@ -1539,11 +1567,64 @@ export default function NewEvaluation() {
   }, [launchError, step, totalSteps]);
 
   useEffect(() => {
-    if (draft.judgeModelId && !judgeCandidateModels.some((m) => m.id === draft.judgeModelId)) {
+    if (!draft.judgeModelId) return;
+    if (isHarness) {
+      // Harness: clear only when the judge left the chosen provider or
+      // failed its health check, not while its re-check is running.
+      if (models.length === 0 || !judgeProviderId) return;
+      const jm = models.find((m) => m?.id === draft.judgeModelId);
+      if (!jm || jm.provider_id !== judgeProviderId || healthById?.[draft.judgeModelId] === 'failed') {
+        dispatch(setDraft({ judgeModelId: null }));
+      }
+      return;
+    }
+    if (!judgeCandidateModels.some((m) => m.id === draft.judgeModelId)) {
       dispatch(setDraft({ judgeModelId: null }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [judgeCandidateModels, draft.judgeModelId]);
+  }, [judgeCandidateModels, draft.judgeModelId, isHarness, judgeProviderId, models]);
+
+  // Harness judge provider default: the current judge's provider, else
+  // the first provider picked on the Providers step (Hermes runs), else
+  // left empty for the person to choose.
+  useEffect(() => {
+    if (!isHarness || step !== 5 || judgeProviderId || models.length === 0) return;
+    const fromJudge = draft.judgeModelId ? models.find((m) => m?.id === draft.judgeModelId)?.provider_id : undefined;
+    const fallback = fromJudge ?? draft.providers[0];
+    if (fallback) setJudgeProviderId(fallback);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHarness, step, models]);
+
+  // Harness judge health checks: on entering the Metrics step, and again
+  // whenever the judge provider changes, check that provider's LLMs only
+  // (HEALTH_CONCURRENCY at a time). Nothing is checked on the Models step
+  // for the judge any more.
+  const judgeHealthStartedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (step === 5) judgeHealthStartedRef.current = new Set();
+  }, [step]);
+  useEffect(() => {
+    if (step !== 5 || !isHarness || modelsLoading) return;
+    const ids = judgeProviderLlms.map((m) => m.id).filter((id) => !judgeHealthStartedRef.current.has(id));
+    if (ids.length === 0) return;
+    ids.forEach((id) => judgeHealthStartedRef.current.add(id));
+    let next = 0;
+    let cancelled = false;
+    const worker = async () => {
+      while (!cancelled && next < ids.length) {
+        const id = ids[next];
+        next += 1;
+        await trackedHealthCheck(id);
+      }
+    };
+    for (let k = 0; k < HEALTH_CONCURRENCY; k += 1) void worker();
+    return () => {
+      cancelled = true;
+      // let the not-yet-started ones run again next time
+      ids.slice(next).forEach((id) => judgeHealthStartedRef.current.delete(id));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, isHarness, judgeProviderLlms, modelsLoading]);
 
   // Harness agents changed on the Type step: SEMCo-Work only clears any
   // picked models (its model is fixed), and Hermes trims a carried-over
@@ -1972,9 +2053,6 @@ export default function NewEvaluation() {
     }
     if (step === 2) return draft.providers.length > 0 ? null : 'Select at least one provider.';
     if (step === 3) {
-      // SEMCo-Work only: its model is fixed, nothing to pick or wait for.
-      // Judge candidates keep being health-checked in the background.
-      if (harnessSemcoOnly) return null;
       if (modelsLoading || !modelsFetchedThisVisit) return 'Loading models…';
       if (draft.type === 'rag') {
         const countIn = (cat: string) =>
@@ -2041,9 +2119,17 @@ export default function NewEvaluation() {
   const blocker = stepBlocker();
   const canGo = () => blocker === null;
 
+  // SEMCo-Work only: Providers (2) and Models (3) aren't needed — its model
+  // is fixed and the judge is picked on the Metrics step — so navigation
+  // jumps straight between Type (1) and Test Suite (4).
+  const isStepSkipped = (i: number) => harnessSemcoOnly && (i === 2 || i === 3);
   const goNext = () => {
     if (!canGo()) return;
-    setStep((s) => Math.min(totalSteps - 1, s + 1));
+    setStep((s) => {
+      let n = Math.min(totalSteps - 1, s + 1);
+      while (isStepSkipped(n) && n < totalSteps - 1) n += 1;
+      return n;
+    });
   };
   // Navigating backward away from the Metrics step clears any instruction
   // that was there — whether typed or generated — so coming back to it
@@ -2053,10 +2139,14 @@ export default function NewEvaluation() {
   // untouched, since that's the normal "continue with what I have" path.
   const goBack = () => {
     if (step === 5) dispatch(setDraft({ instruction: '' }));
-    setStep((s) => Math.max(0, s - 1));
+    setStep((s) => {
+      let n = Math.max(0, s - 1);
+      while (isStepSkipped(n) && n > 0) n -= 1;
+      return n;
+    });
   };
   const goToStep = (target: number) => {
-    if (target < step) {
+    if (target < step && !isStepSkipped(target)) {
       if (step === 5) dispatch(setDraft({ instruction: '' }));
       setStep(target);
     }
@@ -2384,14 +2474,8 @@ export default function NewEvaluation() {
   // agents were picked (see harnessSemcoOnly / harnessUsesHermes).
   const harnessStage: { title: string; sub: string } | null = !isHarness
     ? null
-    : step === 2
-      ? harnessSemcoOnly
-        ? { title: 'Select judge providers', sub: 'SEMCo-Work runs on its own model. Pick the providers to choose the judge model from.' }
-        : null
-      : step === 3
-        ? harnessSemcoOnly
-          ? { title: 'Agent model', sub: 'SEMCo-Work runs on its own built-in model, so there is nothing to pick here.' }
-          : {
+    : step === 3
+        ? {
               title: 'Choose the Hermes model',
               sub: harnessUsesSemco
                 ? 'SEMCo-Work keeps its built-in model. Pick the one model Hermes should run on.'
@@ -2727,30 +2811,6 @@ export default function NewEvaluation() {
     </div>
   ) : null;
 
-  // Harness, SEMCo-Work only: no model grid at all, just the fixed model.
-  // Provider models still get health-checked in the background so the
-  // judge list on the Scoring step is ready.
-  const semcoOnlyModelsView = (
-    <div className={styles.ev__scroll}>
-      <div className={styles['ev__agentm-solo']}>
-        {harnessAgentModelStrip}
-        <p className={styles['ev__ty-note']}>
-          <Info size={13} />
-          <span>
-            SEMCo-Work always runs on its own model, so it is the only model sent with this run. You choose the judge
-            model on the Scoring step, from the providers you selected.
-          </span>
-        </p>
-        {healthProgress.total > 0 && healthProgress.done < healthProgress.total && (
-          <p className={styles['ev__agentm-bg']}>
-            <Loader2 size={12} className={styles.ev__spin} /> Checking judge candidates: {healthProgress.done} of{' '}
-            {healthProgress.total}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-
   const panelModelCount = isHarness ? harnessModelIds.length : selectedModels.length;
   const modelsTableView = (
     <div className={styles.ev__split}>
@@ -2964,7 +3024,7 @@ export default function NewEvaluation() {
     draft.type === 'model' || draft.type === 'rag' || (draft.type === 'agent' && Boolean(draft.agentFramework));
   const reviewRows: { k: string; v: string; step: number }[] = [
     { k: 'Type', v: typeManifestValue || '—', step: 1 },
-    { k: 'Providers', v: providerNames.join(', ') || '—', step: 2 },
+    ...(harnessSemcoOnly ? [] : [{ k: 'Providers', v: providerNames.join(', ') || '—', step: 2 }]),
     {
       k: 'Models',
       v: isHarness
@@ -2972,7 +3032,8 @@ export default function NewEvaluation() {
         : selectedModels.length > 0
           ? `${selectedModels.map((m) => m.name || 'Unnamed model').join(', ')}. ${retryText}`
           : '—',
-      step: 3,
+      // SEMCo-Work only: its model is set by picking the agent on the Type step.
+      step: harnessSemcoOnly ? 1 : 3,
     },
     {
       k: isHarness ? 'Test suites' : 'Test suite',
@@ -3065,7 +3126,13 @@ export default function NewEvaluation() {
                     <span
                       key={st.label}
                       className={`${styles.ev__seg} ${
-                        i < step ? styles['ev__seg--done'] : i === step ? styles['ev__seg--active'] : ''
+                        isStepSkipped(i)
+                          ? styles['ev__seg--skipped']
+                          : i < step
+                            ? styles['ev__seg--done']
+                            : i === step
+                              ? styles['ev__seg--active']
+                              : ''
                       }`}
                     />
                   ))}
@@ -3076,18 +3143,18 @@ export default function NewEvaluation() {
               </div>
               <div className={styles.ev__spec}>
                 {STEPS.map((st, i) => {
-                  const state = i === step ? 'active' : i < step ? 'done' : 'todo';
-                  const row = manifest[i];
+                  const state = isStepSkipped(i) ? 'skipped' : i === step ? 'active' : i < step ? 'done' : 'todo';
+                  const row = isStepSkipped(i) ? { value: 'Not needed for SEMCo-Work', empty: false } : manifest[i];
                   return (
                     <button
                       key={st.label}
                       type="button"
                       className={`${styles['ev__spec-row']} ${styles[`ev__spec-row--${state}`]}`}
                       onClick={() => goToStep(i)}
-                      disabled={i > step}
+                      disabled={i > step || state === 'skipped'}
                     >
                       <span className={styles['ev__spec-tick']}>
-                        {state === 'done' ? <Check size={13} strokeWidth={3} /> : i + 1}
+                        {state === 'done' ? <Check size={13} strokeWidth={3} /> : state === 'skipped' ? <Minus size={13} /> : i + 1}
                       </span>
                       <span className={styles['ev__spec-body']}>
                         <span className={styles['ev__spec-label']}>{st.label}</span>
@@ -3452,11 +3519,9 @@ export default function NewEvaluation() {
                         meta: (
                           <>
                             Showing {filteredProviders.length} of {connectedProviders.length}.{' '}
-                            {harnessSemcoOnly
-                              ? 'SEMCo-Work brings its own model, so these providers are only used for the judge model.'
-                              : harnessUsesHermes
-                                ? 'Pick the providers to draw the Hermes model and the judge model from.'
-                                : 'Pick the providers whose models you want to test.'}
+                            {harnessUsesHermes
+                              ? 'Pick the providers to draw the Hermes model from.'
+                              : 'Pick the providers whose models you want to test.'}
                           </>
                         ),
                         rich: {
@@ -3546,9 +3611,7 @@ export default function NewEvaluation() {
                   )}
 
                   {/* STEP 3 — MODELS */}
-                  {step === 3 && harnessSemcoOnly && semcoOnlyModelsView}
                   {step === 3 &&
-                    !harnessSemcoOnly &&
                     (availableModels.length > 0 ? (
                       !isRag ? (
                         modelsTableView
@@ -4989,6 +5052,53 @@ export default function NewEvaluation() {
                         <p className={styles['ev__panel-note']}>
                           One model grades open-ended answers. Pick one that is not under test if you can.
                         </p>
+                        {/* Harness: the judge has its own provider, so it
+                            doesn't depend on the Providers step (skipped
+                            entirely for SEMCo-Work only). Only this
+                            provider's models are health-checked. */}
+                        {isHarness && (
+                          <div className={styles['ev__jprov']}>
+                            <label className={styles['ev__jprov-label']} htmlFor="ev-judge-provider">
+                              Judge provider
+                            </label>
+                            <div className={styles['ev__jprov-select']}>
+                              <select
+                                id="ev-judge-provider"
+                                value={judgeProviderId ?? ''}
+                                disabled={providersLoading || connectedProviders.length === 0}
+                                onChange={(e) => {
+                                  setJudgeProviderId(e.target.value || null);
+                                  setJudgeSearch('');
+                                }}
+                              >
+                                <option value="">
+                                  {providersLoading ? 'Loading providers…' : 'Choose a provider'}
+                                </option>
+                                {connectedProviders.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name || 'Unnamed provider'}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronRight size={14} className={styles['ev__jprov-caret']} />
+                            </div>
+                            {judgeProviderId && judgeHealth.total > 0 && (
+                              <p className={styles['ev__jprov-status']}>
+                                {judgeHealth.done < judgeHealth.total ? (
+                                  <>
+                                    <Loader2 size={12} className={styles.ev__spin} /> Checking models: {judgeHealth.done} of{' '}
+                                    {judgeHealth.total}
+                                  </>
+                                ) : (
+                                  <>
+                                    <ShieldCheck size={12} /> {judgeHealth.total - judgeHealth.failed} of {judgeHealth.total}{' '}
+                                    models available
+                                  </>
+                                )}
+                              </p>
+                            )}
+                          </div>
+                        )}
                         <div className={styles.ev__sbar}>
                           <span className={styles['ev__sbar-icon']}>
                             <Search size={15} strokeWidth={2.2} />
@@ -5026,8 +5136,14 @@ export default function NewEvaluation() {
                       </div>
 
                       <div className={styles['ev__panel-scroll']}>
-                        {judgeCandidateModels.length === 0 ? (
-                          <p className={styles['ev__panel-note']}>No healthy models available yet.</p>
+                        {isHarness && !judgeProviderId ? (
+                          <p className={styles['ev__panel-note']}>Choose a judge provider to see its models.</p>
+                        ) : isHarness && (modelsLoading || (judgeCandidateModels.length === 0 && judgeHealth.done < judgeHealth.total)) ? (
+                          <p className={styles['ev__panel-note']}>Checking this provider's models…</p>
+                        ) : judgeCandidateModels.length === 0 ? (
+                          <p className={styles['ev__panel-note']}>
+                            {isHarness ? 'No healthy models from this provider. Try another provider.' : 'No healthy models available yet.'}
+                          </p>
                         ) : filteredJudgeModels.length === 0 ? (
                           <p className={styles['ev__panel-note']}>No models match "{judgeSearch}".</p>
                         ) : (
@@ -5527,6 +5643,15 @@ export default function NewEvaluation() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
 
 
 
@@ -11692,23 +11817,6 @@ $ev-base-font: 0.8125rem;
     &--todo { color: $signal; border-color: rgba($signal, 0.35); }
   }
 
-  // SEMCo-Work only: the Models step is just the fixed model
-  &__agentm-solo {
-    max-width: 720px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding-top: 6px;
-    .ev__agentm { margin-bottom: 0; }
-  }
-  &__agentm-bg {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.8462em;
-    color: $ink-3;
-  }
-
   // "In this run" panel: SEMCo-Work's locked entry
   &__pm--fixed { background: $wash; }
   &__pm-lock {
@@ -11718,5 +11826,70 @@ $ev-base-font: 0.8125rem;
     width: 22px;
     height: 22px;
     color: $ink-3;
+  }
+}
+
+// ===========================================================================
+// SEMCo-Work only: skipped Providers/Models steps in the manifest, and the
+// harness judge's own provider picker on the Metrics step.
+// ===========================================================================
+.ev {
+  &__seg--skipped {
+    background: repeating-linear-gradient(90deg, $line 0 4px, transparent 4px 7px);
+  }
+  &__spec-row--skipped {
+    cursor: default;
+    .ev__spec-tick { background: transparent; border: 1px dashed $line; color: $ink-3; }
+    .ev__spec-label { color: $ink-3; text-decoration: line-through; text-decoration-color: rgba($ink-3, 0.5); }
+    .ev__spec-value { color: $ink-3; font-style: italic; }
+  }
+
+  &__jprov {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 10px;
+  }
+  &__jprov-label {
+    font-size: 0.8077em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: $ink-3;
+  }
+  &__jprov-select {
+    position: relative;
+    select {
+      width: 100%;
+      appearance: none;
+      padding: 9px 34px 9px 12px;
+      border: 1px solid $line;
+      border-radius: 10px;
+      background: $card;
+      font: inherit;
+      font-size: 0.9615em;
+      font-weight: 600;
+      color: $ink;
+      cursor: pointer;
+      &:focus { outline: none; border-color: $signal; box-shadow: $ring; }
+      &:disabled { cursor: default; color: $ink-3; background: $wash; }
+    }
+  }
+  &__jprov-caret {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%) rotate(90deg);
+    color: $ink-3;
+    pointer-events: none;
+  }
+  &__jprov-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 0.8462em;
+    color: $ink-3;
+    svg { flex-shrink: 0; }
   }
 }
