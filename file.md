@@ -1536,6 +1536,23 @@ export default function NewEvaluation() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [judgeCandidateModels, draft.judgeModelId]);
 
+  // Providers step: changing the provider set also drops every selected
+  // model that belongs to a provider no longer selected (and its
+  // retry/timeout entry), so the Models step's "Retries & timeout" panel
+  // and the launch payload never carry models from an old provider.
+  const toggleProvider = (providerId: string) => {
+    const nextProviders = toggle(draft.providers, providerId);
+    const providerOf = (id: string) => models.find((m) => m?.id === id)?.provider_id;
+    const nextModels = draft.models.filter((id) => {
+      const pid = providerOf(id);
+      return pid === undefined || nextProviders.includes(pid);
+    });
+    const nextRetryConfig = Object.fromEntries(
+      Object.entries(draft.modelRetryConfig).filter(([id]) => nextModels.includes(id))
+    ) as Record<string, ModelRetryConfig>;
+    dispatch(setDraft({ providers: nextProviders, models: nextModels, modelRetryConfig: nextRetryConfig }));
+  };
+
   const toggleModel = (modelId: string) => {
     const alreadySelected = draft.models.includes(modelId);
     if (!alreadySelected && !isModelSelectable(modelId)) return;
@@ -3299,7 +3316,7 @@ export default function NewEvaluation() {
                                 className={`${styles.ev__option} ${styles['ev__option--provider']} ${
                                   on ? styles['ev__option--on'] : ''
                                 }`}
-                                onClick={() => dispatch(setDraft({ providers: toggle(draft.providers, p.id) }))}
+                                onClick={() => toggleProvider(p.id)}
                                 aria-pressed={on}
                               >
                                 {/* Same card as the Type step: icon tile, name,
