@@ -1,4 +1,4 @@
-Model Eval frontend: Reports page redesign (v18: v17 + new Reports table, calendar period badges, highlight stat cells and colour-coded Excel / Markdown / CSV / JSON download tiles; light and dark)
+Model Eval frontend: Reports page redesign (v18: v17 + new Reports table with plain period text, highlight stat cells and colour-coded Excel / Markdown / CSV / JSON download tiles; light and dark)
 Changed files (full code). NEW = new file.
 
   - frontend/src/pages/Reports/ReportsPage.tsx
@@ -8,7 +8,7 @@ Changed files (full code). NEW = new file.
 ================================================================================
 FILE: frontend/src/pages/Reports/ReportsPage.tsx
 ================================================================================
-// Reports: one card per report type (daily / weekly). Each row shows the period as a calendar badge, the report's
+// Reports: one card per report type (daily / weekly). Each row shows the period (date, weekday or week number), the report's
 // headline numbers as small stat cells (with a thin meter for percentages and "done / total" values), and the four
 // download formats as coloured file tiles. The newest report is marked "Latest" and can also be downloaded as Excel
 // from the card header.
@@ -40,7 +40,6 @@ function parseDay(iso: string): Date | null {
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(iso);
   return Number.isNaN(d.getTime()) ? null : d;
 }
-const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const weekday = (d: Date | null) => (d ? d.toLocaleDateString("en-GB", { weekday: "long" }) : "");
 /** "7 days" between two calendar days, both counted. */
 function spanDays(a: Date | null, b: Date | null): string {
@@ -65,22 +64,6 @@ function fill(v: Metric["value"]): number | null {
   const f = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(s);
   if (f && Number(f[2]) > 0) return Math.max(0, Math.min(1, Number(f[1]) / Number(f[2])));
   return null;
-}
-
-function PeriodBadge({ kind, start }: { kind: Kind; start: Date | null }) {
-  if (kind === "weekly")
-    return (
-      <span className="rp-cal is-week" aria-hidden>
-        <span className="rp-cal-top">WEEK</span>
-        <span className="rp-cal-num">{start ? isoWeek(start) : "–"}</span>
-      </span>
-    );
-  return (
-    <span className="rp-cal" aria-hidden>
-      <span className="rp-cal-top">{start ? MONTHS[start.getMonth()] : "—"}</span>
-      <span className="rp-cal-num">{start ? String(start.getDate()).padStart(2, "0") : "–"}</span>
-    </span>
-  );
 }
 
 function Stats({ metrics }: { metrics: Metric[] }) {
@@ -181,13 +164,12 @@ export default function ReportsPage() {
                   <tr key={r.id} className={cx(i === 0 && "is-latest")} style={{ animationDelay: `${Math.min(i, 12) * 0.04}s` }}>
                     <td>
                       <div className="rp-period">
-                        <PeriodBadge kind={type} start={start} />
                         <div className="minw0">
                           <div className="rp-name nowrap">
                             {title}
                             {i === 0 && <span className="rp-latest">Latest</span>}
                           </div>
-                          <div className="rp-sub">{daily ? `${weekday(start)} · daily report` : `${spanDays(start, parseDay(r.period_end))} · weekly report`}</div>
+                          <div className="rp-sub">{daily ? `${weekday(start)} · daily report` : `Week ${start ? isoWeek(start) : "–"} · ${spanDays(start, parseDay(r.period_end))}`}</div>
                         </div>
                       </div>
                     </td>
@@ -216,7 +198,7 @@ FILE: frontend/src/styles/reports.css
 ================================================================================
 /* ==========================================================================
    Reports page. Uses only the colour tokens from app.css / rich.css / theme-dark.css, so light and dark both follow.
-   1. Top bar (tabs + format legend)   2. Card head and foot   3. Table   4. Period badge
+   1. Top bar (tabs + format legend)   2. Card head and foot   3. Table
    5. Highlight stat cells             6. Download file tiles  7. Dark mode   8. Small screens
    ========================================================================== */
 
@@ -264,16 +246,6 @@ FILE: frontend/src/styles/reports.css
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--primary-ink); background: var(--primary-soft);
   border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); }
 
-/* 4. Period badge: a tiny tear-off calendar (month over day, or WEEK over its number) */
-.rp-cal { flex: none; width: 42px; border-radius: 9px; overflow: hidden; display: grid; grid-template-rows: 15px 27px; text-align: center;
-  background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--lift-1);
-  transition: transform 0.3s var(--glide), box-shadow 0.3s var(--glide); }
-.rp-cal-top { display: grid; place-items: center; font-size: 8.5px; font-weight: 750; letter-spacing: 0.12em; color: #fff; background: var(--primary-grad); }
-.rp-cal-num { display: grid; place-items: center; font-family: var(--font-display); font-size: 16px; font-weight: 750; line-height: 1;
-  color: var(--text); font-variant-numeric: tabular-nums; }
-.rp-cal.is-week .rp-cal-top { background: linear-gradient(135deg, #0EA5E9, #6366F1); }
-.table.rt tbody tr:hover .rp-cal { transform: translateY(-1px) rotate(-3deg); box-shadow: var(--shadow-sm); }
-
 /* 5. Highlights: label over value, a thin meter when the value is a % or "done / total" */
 .rp-stats { display: flex; flex-wrap: wrap; gap: 12px 30px; }
 .rp-stat { display: grid; align-content: start; gap: 3px; min-width: 76px; }
@@ -313,7 +285,6 @@ FILE: frontend/src/styles/reports.css
 [data-theme="dark"] .rp { --fc-xlsx: #4ade80; --fc-md: #a5b4fc; --fc-csv: #38bdf8; --fc-json: #fbbf24; }
 [data-theme="dark"] .rp-file { background: var(--surface-2); }
 [data-theme="dark"] .rp-file:hover .rp-file-ico, [data-theme="dark"] .rp-file:focus-visible .rp-file-ico { color: #0b0e14; }
-[data-theme="dark"] .rp-cal { background: var(--surface-2); }
 [data-theme="dark"] .rp-foot { background: color-mix(in srgb, var(--surface-2) 70%, var(--surface)); }
 
 /* wide screens: all highlights on one line */
