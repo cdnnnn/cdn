@@ -1,4 +1,4 @@
-Model Eval frontend: Reports page redesign (v18: v17 + new Reports table with plain period text, highlight stat cells and colour-coded XLS / MD / CSV / JSON download tiles (tag only, full name in the tooltip); light and dark)
+Model Eval frontend: Reports page redesign (v18: v17 + new Reports table with plain period text, highlight stat cells and colour-coded XLS / MD / CSV / JSON download tags (no tile frame, full name in the tooltip); light and dark)
 Changed files (full code). NEW = new file.
 
   - frontend/src/pages/Reports/ReportsPage.tsx
@@ -260,10 +260,9 @@ FILE: frontend/src/styles/reports.css
 /* 6. Download file tiles ---------------------------------------------------- */
 .rp-files { display: inline-flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
 /* each tile shows only its format tag (XLS / MD / CSV / { }); the full name is in the tooltip and the legend above */
-.rp-file { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 4px; border-radius: 9px;
+.rp-file { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 2px; border-radius: 8px;
   font-size: 12.5px; font-weight: 600; color: var(--text); text-decoration: none; white-space: nowrap;
-  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--lift-1);
-  transition: border-color 0.18s, background-color 0.18s, color 0.18s, transform 0.25s var(--glide), box-shadow 0.25s var(--glide); }
+  background: none; border: 0; box-shadow: none; transition: transform 0.25s var(--glide); }
 .rp-file-ico { display: inline-grid; place-items: center; width: 32px; height: 26px; border-radius: 6px; flex: none; overflow: hidden;
   font-family: var(--mono); font-size: 9px; font-weight: 800; letter-spacing: 0.02em; color: var(--fc);
   background: color-mix(in srgb, var(--fc) 13%, var(--surface)); border: 1px solid color-mix(in srgb, var(--fc) 28%, transparent);
@@ -272,18 +271,17 @@ FILE: frontend/src/styles/reports.css
 /* on hover the format tag slides up and a download arrow takes its place: same box, so nothing around it moves */
 .rp-file-tag, .rp-file-dl { grid-area: 1 / 1; display: inline-flex; transition: transform 0.25s var(--glide), opacity 0.18s; }
 .rp-file-dl { transform: translateY(110%); opacity: 0; }
-.rp-file:hover { color: color-mix(in srgb, var(--fc) 80%, var(--text)); border-color: color-mix(in srgb, var(--fc) 45%, var(--border));
-  background: color-mix(in srgb, var(--fc) 6%, var(--surface)); transform: translateY(-1px);
-  box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--fc) 60%, transparent); }
+.rp-file:hover { transform: translateY(-1px); }
 .rp-file:hover .rp-file-ico, .rp-file:focus-visible .rp-file-ico { color: #fff; background: var(--fc); border-color: transparent; }
 .rp-file:hover .rp-file-tag, .rp-file:focus-visible .rp-file-tag { transform: translateY(-110%); opacity: 0; }
 .rp-file:hover .rp-file-dl, .rp-file:focus-visible .rp-file-dl { transform: none; opacity: 1; }
 .rp-file:active { transform: none; }
-.rp-file:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--fc) 30%, transparent); border-color: var(--fc); }
+/* keyboard focus: a ring around the tag itself (the tile has no border of its own) */
+.rp-file:focus-visible { outline: none; }
+.rp-file:focus-visible .rp-file-ico { box-shadow: 0 0 0 3px color-mix(in srgb, var(--fc) 30%, transparent); }
 
 /* 7. Dark mode: brighter hues so the glyph text stays readable on dark surfaces */
 [data-theme="dark"] .rp { --fc-xlsx: #4ade80; --fc-md: #a5b4fc; --fc-csv: #38bdf8; --fc-json: #fbbf24; }
-[data-theme="dark"] .rp-file { background: var(--surface-2); }
 [data-theme="dark"] .rp-file:hover .rp-file-ico, [data-theme="dark"] .rp-file:focus-visible .rp-file-ico { color: #0b0e14; }
 [data-theme="dark"] .rp-foot { background: color-mix(in srgb, var(--surface-2) 70%, var(--surface)); }
 
