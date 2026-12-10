@@ -1,4 +1,4 @@
-Model Eval frontend: Dashboard redesign (v16)
+Model Eval frontend: Dashboard redesign (v17: v16 + calmer 'things need you' bar, moved below the week's numbers and closed by default)
 Changed files (full code). NEW = new file.
 
   - frontend/src/pages/Dashboard/DashboardPage.tsx
@@ -17,7 +17,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Empty, Link, Table, Tooltip, cx } from "../../ui";
 import {
-  AddCircleIcon, ArrowRightIcon, BoltIcon, BookIcon, CheckCircleIcon, ClockIcon, DocumentIcon, DownloadIcon, ErrorIcon,
+  AddCircleIcon, ArrowRightIcon, BoltIcon, BookIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, DocumentIcon, DownloadIcon, ErrorIcon,
   GaugeIcon, InsightsIcon, LayersIcon, ListIcon, MemoryIcon, PlayCircleIcon, RefreshIcon, ServerIcon, TrophyIcon,
   VerifiedIcon, WarningIcon,
 } from "../../ui/icons";
@@ -116,14 +116,17 @@ const KIND: Record<string, { sev: Sev; label: string; icon: ReactNode }> = {
 };
 const kindOf = (i: Attention) => KIND[i.kind ?? ""] ?? { sev: "info" as Sev, label: "Note", icon: <WarningIcon size={15} /> };
 
+/** A calm, collapsed bar: how many things need a person and the most serious one in a line. It opens into the
+ *  full list on a click, so the page does not greet everyone with a wall of red. */
 function AttentionPanel({ items, loading, partial }: { items: Attention[]; loading: boolean; partial: boolean }) {
+  const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   if (loading) return null;
   if (!items.length && partial) return null;   // jobs or servers did not load: "all good" would be a guess
   if (!items.length) {
     return (
       <div className="attn-ok">
-        <span className="attn-ok-ico"><CheckCircleIcon size={16} /></span>
+        <span className="attn-ok-ico"><CheckCircleIcon size={15} /></span>
         <span><b>All good.</b> Nothing needs you right now.</span>
       </div>
     );
@@ -133,36 +136,41 @@ function AttentionPanel({ items, loading, partial }: { items: Attention[]; loadi
   const top: Sev = urgent ? "error" : warn ? "warning" : "info";
   const shown = all ? items : items.slice(0, SHOWN);
   return (
-    <section className={cx("attn-panel", `sev-${top}`)} role={top === "error" ? "alert" : "status"}>
-      <header className="attn-head">
-        <span className="attn-head-ico">{top === "info" ? <BookIcon size={18} /> : <WarningIcon size={18} />}</span>
-        <div className="grow minw0">
-          <div className="attn-title">{items.length} thing{items.length === 1 ? " needs" : "s need"} you</div>
-          <div className="attn-sub">Most serious first</div>
+    <section className={cx("attn-panel", `sev-${top}`, open && "is-open")} aria-label="Things that need you">
+      <button type="button" className="attn-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="attn-head-ico"><WarningIcon size={16} /></span>
+        <span className="attn-head-text">
+          <span className="attn-title">{items.length} thing{items.length === 1 ? " needs" : "s need"} your attention</span>
+          {!open && <span className="attn-sub">{items[0].text}</span>}
+        </span>
+        <span className="attn-counts">
+          {urgent > 0 && <span className="attn-count sev-error"><i />{urgent} urgent</span>}
+          {warn > 0 && <span className="attn-count sev-warning"><i />{warn} warning{warn === 1 ? "" : "s"}</span>}
+          {info > 0 && <span className="attn-count sev-info"><i />{info} to review</span>}
+        </span>
+        <span className="attn-toggle">{open ? "Hide" : "Review"}<ChevronRightIcon size={15} className="attn-chev" /></span>
+      </button>
+      {open && (
+        <div className="attn-body">
+          <ul className="attn-list">
+            {shown.map((i) => {
+              const k = kindOf(i);
+              return (
+                <li key={i.key} className={cx("attn-item", `sev-${k.sev}`)}>
+                  <span className="attn-ico">{k.icon}</span>
+                  <span className="attn-kind">{k.label}</span>
+                  <span className="attn-text">{i.text}</span>
+                  <Link to={i.to} className="attn-open">Open <ArrowRightIcon size={13} /></Link>
+                </li>
+              );
+            })}
+          </ul>
+          {items.length > SHOWN && (
+            <button type="button" className="attn-more" onClick={() => setAll(!all)}>
+              {all ? "Show fewer" : `Show ${items.length - SHOWN} more`}
+            </button>
+          )}
         </div>
-        <div className="attn-counts">
-          {urgent > 0 && <span className="attn-count sev-error">{urgent} urgent</span>}
-          {warn > 0 && <span className="attn-count sev-warning">{warn} warning{warn === 1 ? "" : "s"}</span>}
-          {info > 0 && <span className="attn-count sev-info">{info} to review</span>}
-        </div>
-      </header>
-      <ul className="attn-list">
-        {shown.map((i) => {
-          const k = kindOf(i);
-          return (
-            <li key={i.key} className={cx("attn-item", `sev-${k.sev}`)}>
-              <span className="attn-ico">{k.icon}</span>
-              <span className="attn-kind">{k.label}</span>
-              <span className="attn-text">{i.text}</span>
-              <Link to={i.to} className="attn-open">Open <ArrowRightIcon size={13} /></Link>
-            </li>
-          );
-        })}
-      </ul>
-      {items.length > SHOWN && (
-        <button type="button" className="attn-more" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show ${items.length - SHOWN} more`}
-        </button>
       )}
     </section>
   );
@@ -364,7 +372,6 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <AttentionPanel items={items} loading={loading} partial={jobsFailed || (servers === undefined && !!error)} />
       {jobsError && <Alert tone="error" className="mb-16">Jobs could not be loaded: {(jobsError as Error).message}</Alert>}
 
       <SectionHead title="This week" sub={m?.week_start ? `Week of ${dateOnly(m.week_start)} · arrows compare with last week` : undefined}
@@ -390,6 +397,8 @@ export default function DashboardPage() {
           tone={tone(m?.job_completion_pct, m?.job_completion_target ?? 90)}
           note={`${vsTarget(m?.job_completion_pct, m?.job_completion_target ?? 90, "%")}${m?.input_mistakes ? ` · ${m.input_mistakes} input mistake${m.input_mistakes === 1 ? "" : "s"} not counted` : ""}`} />
       </StatRow>
+
+      <AttentionPanel items={items} loading={loading} partial={jobsFailed || (servers === undefined && !!error)} />
 
       <div className="dash-grid">
         <div className="dash-main">
@@ -753,42 +762,42 @@ FILE: frontend/src/styles/dashboard.css
 .live-dot.warn::after { border-color: color-mix(in srgb, var(--warning) 50%, transparent); }
 @keyframes dash-ping { from { transform: scale(0.6); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
 
-/* 2. Things that need you --------------------------------------------------- */
+/* 2. Things that need you: a calm bar under the week's numbers, closed by default ------------------------ */
 .attn-panel {
   --sev: var(--warning); --sev-soft: var(--warning-soft); --sev-line: var(--warning-line);
-  position: relative; overflow: hidden; margin-bottom: 22px; border-radius: 18px;
-  background:
-    radial-gradient(600px 160px at 0% 0%, color-mix(in srgb, var(--sev) 9%, transparent), transparent 70%),
-    var(--surface);
-  border: 1px solid color-mix(in srgb, var(--sev-line) 80%, var(--border));
-  box-shadow: var(--edge, none), var(--shadow-sm);
-  animation: me-rise 0.5s var(--glide, ease) both;
+  margin: -6px 0 22px; border-radius: 16px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-xs);
+  transition: box-shadow 0.2s, border-color 0.2s;
 }
-.attn-panel::before {
-  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
-  background: linear-gradient(180deg, var(--sev), color-mix(in srgb, var(--sev) 35%, transparent));
-}
+.attn-panel:hover, .attn-panel.is-open { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
 .sev-error { --sev: var(--error); --sev-soft: var(--error-soft); --sev-line: var(--error-line); }
 .sev-warning { --sev: var(--warning); --sev-soft: var(--warning-soft); --sev-line: var(--warning-line); }
 .sev-info { --sev: var(--info); --sev-soft: var(--info-soft); --sev-line: var(--info-line); }
 
-.attn-head { display: flex; align-items: center; gap: 14px; padding: 16px 20px 12px 22px; flex-wrap: wrap; }
+.attn-head {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 16px; text-align: left; cursor: pointer;
+  font: inherit; color: var(--text); background: transparent; border: 0; outline: none;
+}
+.attn-head:hover { background: var(--hover); }
+.attn-head:focus-visible { box-shadow: inset var(--ring); }
 .attn-head-ico {
-  width: 38px; height: 38px; border-radius: 12px; flex: none; display: grid; place-items: center; position: relative;
-  color: var(--sev); background: var(--sev-soft); border: 1px solid var(--sev-line);
+  width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center;
+  color: var(--sev); background: var(--sev-soft);
 }
-.attn-panel.sev-error .attn-head-ico::after {
-  content: ""; position: absolute; inset: -1px; border-radius: 12px; border: 2px solid var(--sev);
-  animation: attn-ring 2.2s ease-out infinite;
+.attn-head-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.attn-title { font-size: 13.5px; font-weight: 650; color: var(--text); white-space: nowrap; }
+.attn-sub { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.attn-sub::before { content: "·"; margin-right: 8px; color: var(--text-3); }
+.attn-counts { display: flex; gap: 12px; flex: none; }
+.attn-count { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.attn-count i { width: 7px; height: 7px; border-radius: 50%; background: var(--sev); }
+.attn-toggle {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px 5px 12px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 650; color: var(--primary-ink); border: 1px solid var(--border); background: var(--surface);
 }
-@keyframes attn-ring { from { opacity: 0.55; transform: scale(1); } to { opacity: 0; transform: scale(1.35); } }
-.attn-title { font-family: var(--font-display); font-size: 15.5px; font-weight: 700; letter-spacing: -0.015em; color: var(--text); }
-.attn-sub { font-size: 12.5px; color: var(--text-2); margin-top: 1px; }
-.attn-counts { display: flex; gap: 6px; flex-wrap: wrap; }
-.attn-count {
-  font-size: 11.5px; font-weight: 650; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
-  color: var(--sev); background: var(--sev-soft); border: 1px solid var(--sev-line);
-}
+.attn-chev { transition: transform 0.2s var(--ease); }
+.attn-panel.is-open .attn-chev { transform: rotate(90deg); }
+.attn-body { border-top: 1px solid var(--border); padding-top: 10px; animation: me-rise 0.3s var(--glide, ease) both; }
 
 .attn-list { list-style: none; margin: 0; padding: 0 12px 8px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .attn-item {
@@ -821,8 +830,8 @@ FILE: frontend/src/styles/dashboard.css
 .attn-more:hover { color: var(--primary-ink); border-color: var(--primary); background: var(--primary-soft); }
 
 .attn-ok {
-  display: flex; align-items: center; gap: 10px; margin-bottom: 20px; padding: 11px 16px; border-radius: 14px; font-size: 13.5px;
-  color: var(--text); background: var(--success-soft); border: 1px solid var(--success-line);
+  display: flex; align-items: center; gap: 10px; margin: -6px 0 22px; padding: 10px 16px; border-radius: 14px; font-size: 13px;
+  color: var(--text-2); background: var(--surface); border: 1px solid var(--border);
 }
 .attn-ok b { color: var(--success); }
 .attn-ok-ico { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--success); background: var(--surface); border: 1px solid var(--success-line); }
@@ -956,10 +965,10 @@ FILE: frontend/src/styles/dashboard.css
   .attn-item { grid-template-columns: 30px minmax(0, 1fr) auto; }
   .attn-kind { display: none; }
   .dash-sec-right { margin-left: 0; }
+  .attn-sub, .attn-counts { display: none; }
 }
 
 /* dark mode: a touch more glow on the alert so it reads on the deep background */
-[data-theme="dark"] .attn-panel { box-shadow: var(--edge, none), var(--shadow-sm), 0 0 0 1px color-mix(in srgb, var(--sev) 8%, transparent); }
 [data-theme="dark"] .attn-item { background: color-mix(in srgb, var(--surface-2) 85%, transparent); }
 [data-theme="dark"] .q-item:first-child .q-pos { color: #04140f; }
 
