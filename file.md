@@ -1,4 +1,4 @@
-Model Eval frontend: Reports page redesign (v18: v17 + new Reports table with plain period text, highlight stat cells and colour-coded Excel / Markdown / CSV / JSON download tiles; fixed-width columns so it never scrolls sideways; light and dark)
+Model Eval frontend: Reports page redesign (v18: v17 + new Reports table with plain period text, highlight stat cells and colour-coded XLS / MD / CSV / JSON download tiles (tag only, full name in the tooltip); light and dark)
 Changed files (full code). NEW = new file.
 
   - frontend/src/pages/Reports/ReportsPage.tsx
@@ -95,7 +95,6 @@ function FileTiles({ id, label }: { id: number; label: string }) {
             <span className="rp-file-tag">{f.tag}</span>
             <span className="rp-file-dl"><DownloadIcon size={13} /></span>
           </span>
-          <span className="rp-file-l">{f.label}</span>
         </a>
       ))}
     </div>
@@ -230,15 +229,8 @@ FILE: frontend/src/styles/reports.css
 .rp-foot svg { flex: none; margin-top: 2px; color: var(--text-3); }
 
 /* 3. Table ----------------------------------------------------------------- */
-/* The card is a size container and the table has fixed column widths, so the table always fits the card and never
-   scrolls sideways, whatever the window width, page zoom or sidebar state. The highlights take the remaining width
-   and wrap onto a second line when they need to. */
-.rp-card { container-type: inline-size; container-name: rp; }
-.table.rt.rp-table { table-layout: fixed; }
-.rp-card .table-wrap { overflow-x: visible; }
-.rp-table col.rp-c-period { width: 250px; }
-.rp-table col.rp-c-dl { width: 470px; }
-.table.rt.rp-table td { overflow-wrap: anywhere; }
+.rp-table col.rp-c-period { width: 270px; }
+.rp-table col.rp-c-dl { width: 1%; }
 .table.rt.rp-table td { padding-top: 16px; padding-bottom: 16px; }
 /* no zebra: rows are split by hairlines, the latest row carries a soft tint and a permanent accent edge */
 .table.rt.rp-table tbody tr:nth-child(even) td { background: transparent; }
@@ -246,7 +238,6 @@ FILE: frontend/src/styles/reports.css
 .table.rt.rp-table tbody tr.is-latest td:first-child::before { opacity: 1; transform: none; }
 .table.rt.rp-table tbody tr:hover td { background: color-mix(in srgb, var(--primary) 6%, var(--surface)); }
 
-.rp-name { flex-wrap: wrap; }
 .rp-period { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .rp-name { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
 .rp-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
@@ -268,11 +259,12 @@ FILE: frontend/src/styles/reports.css
 
 /* 6. Download file tiles ---------------------------------------------------- */
 .rp-files { display: inline-flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
-.rp-file { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 11px 0 5px; border-radius: 9px;
+/* each tile shows only its format tag (XLS / MD / CSV / { }); the full name is in the tooltip and the legend above */
+.rp-file { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 4px; border-radius: 9px;
   font-size: 12.5px; font-weight: 600; color: var(--text); text-decoration: none; white-space: nowrap;
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--lift-1);
   transition: border-color 0.18s, background-color 0.18s, color 0.18s, transform 0.25s var(--glide), box-shadow 0.25s var(--glide); }
-.rp-file-ico { display: inline-grid; place-items: center; width: 26px; height: 24px; border-radius: 6px; flex: none; overflow: hidden;
+.rp-file-ico { display: inline-grid; place-items: center; width: 32px; height: 26px; border-radius: 6px; flex: none; overflow: hidden;
   font-family: var(--mono); font-size: 9px; font-weight: 800; letter-spacing: 0.02em; color: var(--fc);
   background: color-mix(in srgb, var(--fc) 13%, var(--surface)); border: 1px solid color-mix(in srgb, var(--fc) 28%, transparent);
   transition: background-color 0.18s, color 0.18s, border-color 0.18s; }
@@ -295,17 +287,23 @@ FILE: frontend/src/styles/reports.css
 [data-theme="dark"] .rp-file:hover .rp-file-ico, [data-theme="dark"] .rp-file:focus-visible .rp-file-ico { color: #0b0e14; }
 [data-theme="dark"] .rp-foot { background: color-mix(in srgb, var(--surface-2) 70%, var(--surface)); }
 
-/* 8. Narrower cards (container widths, so zoom and the sidebar are taken into account) ------------------------------
-   below 1240px the tiles drop their labels (the XLS / MD / CSV / { } glyph, the tooltip and the legend remain);
-   below 760px each report becomes a stacked card: period, highlights, then labelled file tiles */
-@container rp (max-width: 1239px) {
-  .rp-table col.rp-c-dl { width: 210px; }
-  .rp-table col.rp-c-period { width: 230px; }
-  .rp-file { padding: 0 4px; gap: 0; }
-  .rp-file-l { display: none; }
-  .rp-file-ico { width: 30px; height: 26px; }
+/* wide screens: all highlights on one line */
+@media (min-width: 1600px) { .rp-stats { flex-wrap: nowrap; gap: 12px 26px; } }
+
+/* 8. Smaller screens */
+@media (max-width: 1599px) {
+  .table.rt.rp-table td.rp-td-stats { min-width: 400px; }
 }
-@container rp (max-width: 759px) {
+@media (max-width: 1280px) {
+  .table.rt.rp-table td.rp-td-stats { min-width: 320px; }
+}
+@media (max-width: 900px) {
+  .rp-legend { margin-left: 0; }
+  .rp-head { flex-wrap: wrap; }
+  .rp-table col.rp-c-period { width: 220px; }
+}
+/* up to 1160px (tablets, phones) each report becomes a stacked card: period, highlights, then the file tiles */
+@media (max-width: 1160px) {
   .table.rt.rp-table, .rp-table tbody, .rp-table tr, .rp-table td { display: block; width: 100%; }
   .rp-table colgroup, .rp-table thead { display: none; }
   .table.rt.rp-table tbody tr { position: relative; padding: 16px 20px; border-bottom: 1px solid var(--border); }
@@ -314,26 +312,17 @@ FILE: frontend/src/styles/reports.css
   .table.rt.rp-table tbody tr.is-latest { background: color-mix(in srgb, var(--primary) 3.5%, var(--surface)); }
   .table.rt.rp-table tbody tr td:first-child { position: static; }
   .table.rt.rp-table tbody tr td:first-child::before { top: 14px; bottom: 14px; }
-  .table.rt.rp-table td.rp-td-stats { margin-top: 14px; }
+  .table.rt.rp-table td.rp-td-stats { margin-top: 14px; min-width: 0; }
   .table.rt.rp-table td.rp-td-dl { margin-top: 14px; text-align: left; }
-  .rp-files { flex-wrap: wrap; justify-content: flex-start; }
-  .rp-file { gap: 8px; padding: 0 11px 0 5px; }
-  .rp-file-l { display: inline; }
-  .rp-file-ico { width: 26px; height: 24px; }
+  .rp-files { justify-content: flex-start; }
 }
-@container rp (max-width: 520px) {
+@media (max-width: 700px) {
   .table.rt.rp-table tbody tr { padding: 14px 16px; }
+  .rp-legend { display: none; }
   .rp-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 12px; }
   .rp-stat { min-width: 0; }
   .rp-stat-k { white-space: normal; line-height: 1.25; }
-  .rp-files { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }
-  .rp-file { min-width: 0; }
 }
-@media (max-width: 900px) {
-  .rp-legend { margin-left: 0; }
-  .rp-head { flex-wrap: wrap; }
-}
-@media (max-width: 700px) { .rp-legend { display: none; } }
 
 ================================================================================
 FILE: frontend/src/main.tsx
